@@ -5,6 +5,9 @@ Static HTML mockups for the UI polish pass that follows program status
 
 - `index.html`: open it in a browser. All concepts on one page, plus today's UI
   for comparison. Press `n` (or add `?clean` to the URL) to hide the yellow callouts.
+- `prototype.html`: interactive prototype. Same features in three looks (Quiet, Soft, Pro),
+  four themes, side or top tabs, and simulated restarts, deploys and failures. Self-contained.
+  URL params for screenshots: `?look=pro&theme=solar&tabs=top&scenario=ask&popup`.
 - `mockups.css`: shared styles. Theme colors are CSS variables on `.theme-dark`
   and `.theme-light`.
 - `build.py`: regenerates `index.html`. `python3 build.py --png DIR` also renders
@@ -28,3 +31,5 @@ Static HTML mockups for the UI polish pass that follows program status
 - Border tint stays until the pane is acknowledged with a key press, like the status itself.
 - No desktop notifications in this pass.
 - Engine, shell and path details move from the status bar into its tooltip.
+- Jump to the next pane that needs you is **Ctrl+Shift+J** (Ctrl+Shift+A is already select-all).
+- Pane frames get rounded corners.
