@@ -442,11 +442,143 @@ public static class ProgramResume
         return null;
     }
 
+    /// <summary>Running as root: the protocol is not offered (spec: no resume with elevated rights).</summary>
+    public static bool IsElevated =>
+        !OperatingSystem.IsWindows() && LinuxUid(Environment.ProcessId) is 0
+        || Environment.UserName == "root";
+
+    // ----- resuming --------------------------------------------------------------
+
+    /// <summary>
+    /// Writes argv for a shell to read once: one element per line, then a "."
+    /// sentinel line (keeps trailing empty arguments). Private (0600), removed
+    /// by the shell line right after reading.
+    /// </summary>
+    public static string WriteArgsFile(IReadOnlyList<string> argv)
+    {
+        ResumeStore.CreatePrivateDirectory(ResumeStore.Directory);
+        string path = Path.Combine(ResumeStore.Directory, $"run-{Guid.NewGuid():N}.args");
+        using FileStream stream = ResumeStore.CreatePrivateFile(path);
+        using StreamWriter writer = new(stream, new UTF8Encoding(false)) { NewLine = "\n" };
+        foreach (string element in argv)
+        {
+            writer.WriteLine(element);
+        }
+
+        writer.WriteLine(".");
+        return path;
+    }
+
+    /// <summary>
+    /// The fixed line typed at the shell's first prompt to run a resumed
+    /// command as a foreground job. It reads the arguments from the file as
+    /// data (never as shell code), looks the program up on PATH only (not
+    /// aliases, functions or builtins), and keeps argv[0] where the shell can.
+    /// Null for shells this doesn't support.
+    /// </summary>
+    public static string? ShellLine(string shellName, string argsFile)
+    {
+        string f = PaneStartup.QuoteForShell(argsFile, shellName is "fish" ? "fish" : "bash");
+        return shellName switch
+        {
+            "bash" => $" mapfile -t __wc_a < {f}; rm -f {f}; unset '__wc_a[-1]'; "
+                + "__wc_p=$(type -P -- \"${__wc_a[0]}\"); "
+                + "if [ -n \"$__wc_p\" ]; then (exec -a \"${__wc_a[0]}\" \"$__wc_p\" \"${__wc_a[@]:1}\"); "
+                + "else echo \"wraithcairn: ${__wc_a[0]} not found\" >&2; false; fi; unset __wc_a __wc_p",
+            "zsh" => $" __wc_a=(\"${{(@f)$(<{f})}}\"); rm -f {f}; __wc_a[-1]=(); "
+                + "__wc_p=$(whence -p -- \"$__wc_a[1]\"); "
+                + "if [[ -n $__wc_p ]]; then (ARGV0=$__wc_a[1] exec \"$__wc_p\" \"${(@)__wc_a[2,-1]}\"); "
+                + "else print -u2 \"wraithcairn: $__wc_a[1] not found\"; false; fi; unset __wc_a __wc_p",
+            "fish" => $" set -g __wc_a (cat {f}); rm -f {f}; set -e __wc_a[-1]; "
+                + "set -g __wc_p (command -s -- $__wc_a[1]); "
+                + "if test -n \"$__wc_p\"; $__wc_p $__wc_a[2..]; "
+                + "else; echo \"wraithcairn: $__wc_a[1] not found\" >&2; false; end; set -e __wc_a __wc_p",
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// A descendant of <paramref name="root"/> running <paramref name="argv"/>
+    /// (Linux): the process a resume started. Program name compared by base name.
+    /// </summary>
+    public static int? FindDescendantRunning(int root, IReadOnlyList<string> argv)
+    {
+        if (!OperatingSystem.IsLinux() || root <= 0 || argv.Count == 0)
+        {
+            return null;
+        }
+
+        Dictionary<int, List<int>> children = [];
+        foreach (string dir in System.IO.Directory.EnumerateDirectories("/proc"))
+        {
+            if (int.TryParse(Path.GetFileName(dir), NumberStyles.None, CultureInfo.InvariantCulture, out int pid)
+                && LinuxParent(pid) is int parent)
+            {
+                (children.TryGetValue(parent, out List<int>? list) ? list : children[parent] = []).Add(pid);
+            }
+        }
+
+        Queue<int> queue = new([root]);
+        while (queue.Count > 0)
+        {
+            int pid = queue.Dequeue();
+            if (pid != root && CommandLine(pid) is { } cmd && Matches(cmd, argv))
+            {
+                return pid;
+            }
+
+            foreach (int child in children.GetValueOrDefault(pid) ?? [])
+            {
+                queue.Enqueue(child);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Same program (by base name) and arguments; also a script run through its interpreter.</summary>
+    private static bool Matches(string[] cmd, IReadOnlyList<string> argv)
+    {
+        for (int skip = 0; skip <= 1 && skip < cmd.Length; skip++)
+        {
+            if (cmd.Length - skip == argv.Count
+                && Path.GetFileName(cmd[skip]) == Path.GetFileName(argv[0])
+                && cmd.Skip(skip + 1).SequenceEqual(argv.Skip(1)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string[]? CommandLine(int pid)
+    {
+        try
+        {
+            string raw = File.ReadAllText($"/proc/{pid}/cmdline");
+            // Each argument ends in NUL; keep empty arguments (only drop the final terminator).
+            return raw.Length == 0 ? null : (raw.EndsWith('\0') ? raw[..^1] : raw).Split('\0');
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>The user we run as, stored with records (resume only as the same user).</summary>
     public static string CurrentUser =>
         OperatingSystem.IsLinux() && LinuxUid(Environment.ProcessId) is int uid
             ? uid.ToString(CultureInfo.InvariantCulture)
             : Environment.UserName;
+}
+
+/// <summary>The "resumePrograms" setting.</summary>
+public enum ResumeMode
+{
+    Always,
+    Ask,
+    Off,
 }
 
 /// <summary>One stored resume record of a pane.</summary>
@@ -470,6 +602,20 @@ public sealed class ResumeRecord
 
     /// <summary>Another record of the pane belongs to an ancestor of this owner.</summary>
     public bool HasAncestorRecord { get; set; }
+
+    /// <summary>The owner was the pane's first process (exec pane): resume it as the first process again.</summary>
+    public bool FirstProcess { get; set; }
+
+    /// <summary>
+    /// The terminal started this record's command and hasn't seen it running
+    /// yet. Still set at the next start = the resume failed (or we crashed):
+    /// not tried again.
+    /// </summary>
+    public bool Attempted { get; set; }
+
+    /// <summary>A resumed command was seen running (shell integration), for dropping it when it ends.</summary>
+    [JsonIgnore]
+    public bool SawRunning { get; set; }
 
     /// <summary>When the owner was seen gone (kept briefly: it may die just before we do).</summary>
     [JsonIgnore]

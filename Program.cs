@@ -62,6 +62,10 @@ internal static partial class Program
             return;
         }
 
+        // OSC 7577: a token from a terminal we run in is not ours to pass on;
+        // each pane gets its own.
+        Environment.SetEnvironmentVariable(ProgramResume.TokenVariable, null);
+
         Updater.CleanupAfterUpdate();
 
         // `wraithcairn voice ...`: model download, devices, transcription. No display.

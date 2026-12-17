@@ -111,6 +111,9 @@ public sealed partial class MainWindow : Window
         public string Name => Label ?? SessionFile.DefaultLabel(Path);
 
         public string ScrollbackDir => ScrollbackStore.DirectoryFor(Path);
+
+        /// <summary>Program resume records (OSC 7577) by pane id; null until first used.</summary>
+        public Dictionary<string, List<ResumeRecord>>? Resume { get; set; }
     }
 
     /// <summary>This window's workspace tabs, in strip order.</summary>
@@ -165,6 +168,9 @@ public sealed partial class MainWindow : Window
 
         /// <summary>Done/error records the user has seen (pressed a key in the pane since).</summary>
         public HashSet<TerminalProgramStatus> AcknowledgedStatuses { get; } = [];
+
+        /// <summary>"Resume …?" bar (resumePrograms "ask"), while shown.</summary>
+        public Control? ResumeBar { get; set; }
     }
 
     private readonly Dictionary<TerminalControl, PaneInfo> _panes = [];
@@ -1079,6 +1085,12 @@ public sealed partial class MainWindow : Window
 
         string phase = restored ? "restored" : "initial";
         Console.WriteLine($"SELFTEST phase={phase}");
+        if (restored)
+        {
+            // First, before other checks type into (and Ctrl+C) panes.
+            await RunProgramResumeSelfTestAsync(restored: true);
+        }
+
         Console.WriteLine($"SELFTEST version={AppInfo.Version}");
         Console.WriteLine($"SELFTEST icon_loaded={AppInfo.WindowIcon is not null && Icon is not null}");
         Console.WriteLine($"SELFTEST splash shown={SplashHistory is not null} closed={Splash is null} "
@@ -1544,6 +1556,9 @@ public sealed partial class MainWindow : Window
             await RunThemeSelfTestAsync();
             await RunUpdateSelfTestAsync();
             await RunVoiceSelfTestAsync();
+
+            // Last: leaves a resumable program running for the restore run.
+            await RunProgramResumeSelfTestAsync(restored: false);
         }
         _shuttingDown = true;
         foreach (MainWindow window in Windows.ToArray())
@@ -2069,12 +2084,13 @@ public sealed partial class MainWindow : Window
 
     private TerminalControl CreateTerminal()
     {
+        TerminalControl? self = null;
         TerminalControl terminal = new(
             new TerminalSessionService(),
             XkbKeyboardLayout.Instance is { } xkb ? new DefaultTerminalInputAdapter(xkb) : new DefaultTerminalInputAdapter(),
             new DefaultTerminalSelectionService(),
             new DefaultTerminalScrollService(),
-            new DefaultVtProcessorFactory([new GhosttyVtProcessorProvider()]),
+            CreateVtProcessorFactory(() => self),
             new DefaultPtyFactory())
         {
             VtProcessorPreference = VtProcessorPreference.Auto,
@@ -2106,6 +2122,7 @@ public sealed partial class MainWindow : Window
             };
         }
 
+        self = terminal;
         terminal.GotFocus += (_, _) => OnPaneFocused(terminal);
         WireProgramStatus(terminal);
 
@@ -2143,6 +2160,7 @@ public sealed partial class MainWindow : Window
             {
                 Dispatcher.UIThread.Post(() =>
                 {
+                    OnResumeShellEvent(terminal, ev.Kind);
                     if (_panes.TryGetValue(terminal, out PaneInfo? info))
                     {
                         if (ev.Kind == TerminalShellIntegrationEventKind.OutputStarted)
@@ -2240,7 +2258,8 @@ public sealed partial class MainWindow : Window
         TerminalControl terminal,
         string? workingDirectory,
         bool preserveScrollback = false,
-        PaneStartup? startup = null)
+        PaneStartup? startup = null,
+        ResumeRecord? resume = null)
     {
         Dictionary<string, string> environment = new()
         {
@@ -2271,13 +2290,28 @@ public sealed partial class MainWindow : Window
             environment["LANG"] = lang;
         }
 
-        // Configured directory wins over the last-seen cwd.
-        string? directory = startup?.ResolveDirectory()
+        AddResumeToken(terminal, environment);
+
+        // Resuming a program: its own directory. Otherwise the configured
+        // directory wins over the last-seen cwd.
+        string? directory = (resume?.Cwd is { } resumeCwd && Directory.Exists(resumeCwd) ? resumeCwd : null)
+            ?? startup?.ResolveDirectory()
             ?? (Directory.Exists(workingDirectory) ? workingDirectory : null)
             ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
         TerminalCommandSpec? command = _shell.Command;
-        if (startup is { IsExec: true })
+        if (resume is { FirstProcess: true })
+        {
+            // The owner was the pane's first process: it is that again.
+            foreach ((string key, string value) in await LoginEnvironment.GetAsync(ShellIntegration.UserShell(Config.Shell)))
+            {
+                environment.TryAdd(key, value);
+            }
+
+            string? path = environment.TryGetValue("PATH", out string? p) ? p : Environment.GetEnvironmentVariable("PATH");
+            command = new TerminalCommandSpec(LoginEnvironment.ResolveCommand(resume.Argv[0], path), resume.Argv.Skip(1).ToList());
+        }
+        else if (startup is { IsExec: true })
         {
             // No shell in between, so no login files run: take PATH etc.
             // from the login shell captured at startup (macOS), and resolve
@@ -2311,9 +2345,14 @@ public sealed partial class MainWindow : Window
 
         await terminal.StartSessionAsync(options, preserveScrollback);
 
-        // Shell mode: type the configured program into the fresh shell.
-        if (startup is { HasCommand: true, RunInShell: true })
+        if (resume is not null && (resume.FirstProcess || TypeResumeLine(terminal, resume)))
         {
+            // Resumed (instead of the configured program, which it usually is).
+            MarkResumeStarted(terminal, resume);
+        }
+        else if (startup is { HasCommand: true, RunInShell: true })
+        {
+            // Shell mode: type the configured program into the fresh shell.
             terminal.SendInput(startup.BuildShellLine(_shell.ShellName) + "\r");
         }
     }
@@ -2622,6 +2661,7 @@ public sealed partial class MainWindow : Window
         {
             StopQuietly(control);
             StopVoiceInputFor(control);
+            ForgetResume(control);
             _panes.Remove(control);
         }
 
@@ -2795,6 +2835,7 @@ public sealed partial class MainWindow : Window
 
         StopQuietly(control);
         StopVoiceInputFor(control);
+        ForgetResume(control);
         tab.Nodes.Remove(control);
         _panes.Remove(control);
 
@@ -3401,7 +3442,8 @@ public sealed partial class MainWindow : Window
                 terminal,
                 saved.WorkingDirectory,
                 preserveScrollback: replayed,
-                startup: StartupFor(leaf)));
+                startup: StartupFor(leaf),
+                resume: ResumeForRestoredPane(terminal, leaf.Id)));
             return leaf;
         }
 

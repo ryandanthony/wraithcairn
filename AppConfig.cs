@@ -55,6 +55,20 @@ public sealed class AppConfig
             ? parsed
             : TabStripPosition.Left;
 
+    /// <summary>
+    /// Program Resume Protocol (OSC 7577): "always" (default) resumes the
+    /// programs that reported a resume command when a workspace is restored,
+    /// "ask" shows each command first, "off" doesn't offer the protocol.
+    /// </summary>
+    public string? ResumePrograms { get; set; }
+
+    /// <summary><see cref="ResumePrograms"/> parsed; unknown values mean always.</summary>
+    [JsonIgnore]
+    public ResumeMode ResolvedResumeMode =>
+        Enum.TryParse(ResumePrograms?.Trim(), ignoreCase: true, out ResumeMode mode) && Enum.IsDefined(mode)
+            ? mode
+            : ResumeMode.Always;
+
     /// <summary>Optional explicit shell, e.g. "/usr/bin/fish". Null = $SHELL.</summary>
     public string? Shell { get; set; }
 
@@ -162,6 +176,7 @@ public sealed class AppConfig
             config.ShowSplash = appOverrides.ShowSplash;
             if (appOverrides.Shell is not null) config.Shell = appOverrides.Shell;
             config.TabPosition = appOverrides.TabPosition;
+            config.ResumePrograms = appOverrides.ResumePrograms;
             config.VoiceModelsDir = appOverrides.VoiceModelsDir;
             config.VoiceInputDevice = appOverrides.VoiceInputDevice;
             config.VoiceIdleStopSeconds = appOverrides.VoiceIdleStopSeconds;

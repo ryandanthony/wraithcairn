@@ -91,6 +91,20 @@ public static class ProgramResumeSelfTest
             || !ProgramResume.ValidateOwner(Environment.ProcessId, int.MaxValue - 1, out _)));
         results.Add(("pid_start_known", ProgramResume.StartTime(Environment.ProcessId) is not null));
 
+        // Finding a process a resume started: a child with an empty last argument.
+        if (OperatingSystem.IsLinux())
+        {
+            using System.Diagnostics.Process child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("bash")
+            {
+                ArgumentList = { "-c", "sleep 3; :", "x", string.Empty },
+            })!;
+            Thread.Sleep(300);
+            int? found = ProgramResume.FindDescendantRunning(Environment.ProcessId, ["/bin/bash", "-c", "sleep 3; :", "x", string.Empty]);
+            results.Add(("find_descendant", found == child.Id));
+            results.Add(("find_descendant_args_differ", ProgramResume.FindDescendantRunning(Environment.ProcessId, ["bash", "-c", "sleep 3; :", "x"]) is null));
+            child.Kill();
+        }
+
         return results;
     }
 
