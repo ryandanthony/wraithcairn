@@ -25,6 +25,12 @@ Static HTML mockups for the UI polish pass that follows program status
 | E | Quieter status bar (context only; engine and paths move to a tooltip). | 1 |
 | F | All UI colors derived from the terminal theme (`UiPalette`), needed so B to D work on light themes. | 5 |
 
+## Chosen (2026-12-17)
+
+- Look **2 · Soft**, with the segmented status bar (Pro's structure, Soft's styling).
+- Menu **B · One menu button**: no menu bar; a ☰ button at the top of the strip opens all groups.
+- Ctrl+Shift+J jumps to the next pane that needs you. Configure Pane keeps Ctrl+Shift+P (no palette for now).
+
 ## Decisions taken as defaults
 
 - Side strip keeps nested layouts (A). The chip bar is only for `tabPosition` top/bottom.
