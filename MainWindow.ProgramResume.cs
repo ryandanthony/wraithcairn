@@ -462,6 +462,7 @@ public partial class MainWindow
 
     private readonly Dictionary<TerminalControl, ResumeAsk> _resumeAsks = [];
     private Border? _resumeBand;
+    private PixelPoint _lastTracedResume;
 
     /// <summary>
     /// "⟲ Resume `nvim -S …` in ~/code   [Resume] [Skip]" inset under the
@@ -483,7 +484,9 @@ public partial class MainWindow
         TextBlock label = Chrome.Text("Resume");
         label.Foreground = UiPalette.Brush(p.Foreground);
         TextBlock code = Chrome.Text(ProgramStatusText.Shorten(command, 120), size: 11.5);
-        code.FontFamily = terminal.FontFamily;
+        code.FontFamily = new FontFamily(string.IsNullOrWhiteSpace(terminal.FontFamilyName)
+            ? "monospace"
+            : $"{terminal.FontFamilyName}, monospace");
         code.Foreground = UiPalette.Brush(p.Foreground);
         Border codeBox = new()
         {
@@ -502,7 +505,9 @@ public partial class MainWindow
         PillButton skip = new("Skip") { Margin = new Thickness(6, 0, 0, 0) };
 
         // Text shrinks (ellipsis) before the buttons do.
-        StackPanel left = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+        ShrinkRow left = new() { Spacing = 8 };
+        ShrinkRow.SetShrinks(codeBox, true);
+        ShrinkRow.SetShrinks(where, true);
         left.Children.Add(icon);
         left.Children.Add(label);
         left.Children.Add(codeBox);
@@ -528,6 +533,21 @@ public partial class MainWindow
         body.Children.Insert(Math.Min(1, body.Children.Count), frame);
         info.ResumeBar = frame;
         _resumeAsks[terminal] = new ResumeAsk(ws, paneId, record, frame);
+
+        if (TraceResume)
+        {
+            // For scripts/test-program-resume.sh: where to click Resume, in screen pixels.
+            resume.LayoutUpdated += (_, _) =>
+            {
+                if (resume.IsEffectivelyVisible && resume.Bounds.Width > 0
+                    && resume.PointToScreen(new Point(resume.Bounds.Width / 2, resume.Bounds.Height / 2)) is var at
+                    && at != _lastTracedResume)
+                {
+                    _lastTracedResume = at;
+                    Console.WriteLine($"TRACE resume_bar button={at.X},{at.Y}");
+                }
+            };
+        }
 
         resume.Click += (_, _) => _ = AnswerResumeAsync(terminal, resume: true);
         skip.Click += (_, _) => _ = AnswerResumeAsync(terminal, resume: false);

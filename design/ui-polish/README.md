@@ -39,3 +39,23 @@ Static HTML mockups for the UI polish pass that follows program status
 - Engine, shell and path details move from the status bar into its tooltip.
 - Jump to the next pane that needs you is **Ctrl+Shift+J** (Ctrl+Shift+A is already select-all).
 - Pane frames get rounded corners.
+
+## Implemented
+
+The app now matches the Soft look (`UiPalette.cs`, `Chrome.cs`, `PaneCard.cs`,
+`PaneHeader.cs`, `StatusChip.cs`, `WorkspaceTabStrip.cs`, `MenuPanel.cs`,
+`StatusBar.cs`, `AttentionPopup.cs`, `FloatingLayer.cs`, `PillButton.cs`,
+`ShrinkRow.cs`). Screenshots of the result, all from the same scene as the
+prototype:
+
+- `after-mocha.png`, `after-tokyonight.png`, `after-github-light.png`,
+  `after-solarized-light.png`: the four themes.
+- `after-ask.png`: restart with `"resumePrograms": "ask"` and two programs to resume.
+- `after-menu.png`, `after-attention.png`: the ☰ panel and the attention list.
+
+Notes from building it:
+
+- The ☰ panel and the attention list are drawn inside the window
+  (`FloatingLayer`), not as popup windows, so their rounded corners and
+  shadow need no compositor.
+- The blocked glyph ‖ is drawn light: bold, its two strokes merge into a block at 12px.

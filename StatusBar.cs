@@ -167,12 +167,6 @@ public sealed class StatusBar : Border
     {
         UiPalette p = UiPalette.Current;
         Background = Brushes.Transparent;
-        foreach (Border group in new[] { _counts, _context })
-        {
-            group.Background = UiPalette.Brush(p.Background);
-            group.BoxShadow = Chrome.GroupShadow(p);
-        }
-
         _hint.BorderBrush = UiPalette.Brush(p.Edge);
         if (_hint.Child is TextBlock hint)
         {
@@ -198,9 +192,17 @@ public sealed class StatusBar : Border
         VerticalAlignment = VerticalAlignment.Center,
     };
 
+    /// <summary>The floating look of a group, from the palette in use now.</summary>
+    private static void PaintGroup(Border group, UiPalette p)
+    {
+        group.Background = UiPalette.Brush(p.Background);
+        group.BoxShadow = Chrome.GroupShadow(p);
+    }
+
     private void BuildCounts()
     {
         UiPalette p = UiPalette.Current;
+        PaintGroup(_counts, p);
         _countSegments.Children.Clear();
         List<string> text = [];
 
@@ -267,6 +269,7 @@ public sealed class StatusBar : Border
     private void BuildContext()
     {
         UiPalette p = UiPalette.Current;
+        PaintGroup(_context, p);
         _contextSegments.Children.Clear();
         IBrush dim = UiPalette.Brush(p.Dim);
 

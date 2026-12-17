@@ -255,6 +255,7 @@ public sealed partial class MainWindow : Window
         Height = 800;
         UiPalette.Current = UiPalette.From(s_paintedTheme ?? Config.ResolvedTheme);
         Background = UiPalette.Brush(UiPalette.Current.Deep);
+        _status.ApplyPalette(); // built by its field initializer, before the palette was known
         ApplyChromeVariant(s_paintedTheme ?? Config.ResolvedTheme);
 
         _layoutHost = new ContentControl
