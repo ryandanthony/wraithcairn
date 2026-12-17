@@ -24,6 +24,7 @@ public sealed class PaneHeader : Border
     private readonly TextBlock _text;
     private readonly Run _grip;
     private readonly Run _voice;
+    private readonly Run _status;
     private readonly Run _title;
     private readonly Run _context;
     private IBrush _idleBackground = Brushes.Transparent;
@@ -54,6 +55,7 @@ public sealed class PaneHeader : Border
     {
         _grip = new Run("\u283f ");
         _voice = new Run { FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#f38ba8")) };
+        _status = new Run { FontWeight = FontWeight.SemiBold };
         _title = new Run { FontWeight = FontWeight.SemiBold };
         _context = new Run();
 
@@ -66,6 +68,7 @@ public sealed class PaneHeader : Border
         };
         _text.Inlines!.Add(_grip);
         _text.Inlines.Add(_voice);
+        _text.Inlines.Add(_status);
         _text.Inlines.Add(_title);
         _text.Inlines.Add(_context);
 
@@ -73,8 +76,10 @@ public sealed class PaneHeader : Border
         Padding = new Thickness(6, 2);
         SetColors(background, foreground);
         Cursor = new Cursor(StandardCursorType.Hand);
-        ToolTip.SetTip(this, "Drag onto another pane to swap. Double-click to zoom.");
+        ToolTip.SetTip(this, DefaultTip);
     }
+
+    private const string DefaultTip = "Drag onto another pane to swap. Double-click to zoom.";
 
     /// <summary>Recolors the bar from the terminal theme (live theme switch).</summary>
     public void SetColors(Color background, Color foreground)
@@ -94,7 +99,27 @@ public sealed class PaneHeader : Border
     public string ContextText => _context.Text ?? string.Empty;
 
     /// <summary>Full single-line text, as shown.</summary>
-    public string DisplayText => $"{VoiceText}{TitleText}{ContextText}";
+    public string DisplayText => $"{VoiceText}{StatusText}{TitleText}{ContextText}";
+
+    /// <summary>Program status (OSC 7501) shown before the title, empty when none.</summary>
+    public string StatusText => _status.Text ?? string.Empty;
+
+    /// <summary>Level of the shown program status.</summary>
+    public StatusLevel StatusLevel { get; private set; }
+
+    /// <summary>
+    /// Shows a pane's program status (OSC 7501) before the title, colored by
+    /// level, with every record in the tooltip.
+    /// </summary>
+    public void SetStatus(StatusSummary summary)
+    {
+        StatusLevel = summary.Level;
+        _status.Text = summary.Level == StatusLevel.None ? string.Empty : summary.Text + "   ";
+        _status.Foreground = new SolidColorBrush(summary.Color);
+        ToolTip.SetTip(this, summary.Level == StatusLevel.None
+            ? DefaultTip
+            : $"{summary.Tooltip}\n\n{DefaultTip}");
+    }
 
     /// <summary>Voice input indicator, empty when not listening.</summary>
     public string VoiceText => _voice.Text ?? string.Empty;

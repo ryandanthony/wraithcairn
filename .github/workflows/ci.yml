@@ -31,7 +31,8 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update && sudo apt-get install -y xvfb
-          OUTPUT=$(timeout 90 xvfb-run -a dotnet run -c Release --no-build -- --selftest 2>&1) || true
+          dotnet run -c Release --no-build -- --protocol-selftest
+          OUTPUT=$(timeout 150 xvfb-run -a dotnet run -c Release --no-build -- --selftest 2>&1) || true
           echo "$OUTPUT"
           echo "$OUTPUT" | grep -q "SELFTEST echo_output_visible=True"
           echo "$OUTPUT" | grep -q "SELFTEST ghostty=True"
@@ -73,6 +74,15 @@ jobs:
           echo "$OUTPUT" | grep -q "SELFTEST workspace_cycle=True"
           echo "$OUTPUT" | grep -q "SELFTEST tab_positions=True"
           echo "$OUTPUT" | grep -q "SELFTEST workspace_close=True keeps_file=True workspace_rename=True"
+          echo "$OUTPUT" | grep -q "SELFTEST resume_vectors=True"
+          echo "$OUTPUT" | grep -q "SELFTEST status_working=True dropped_at_prompt=True"
+          echo "$OUTPUT" | grep -q "SELFTEST status_blocked=True bidi_escaped=True"
+          echo "$OUTPUT" | grep -q "SELFTEST status_done=True done_survives_prompt=True control_refused=True"
+          echo "$OUTPUT" | grep -q "SELFTEST status_rollup layout_menu=True workspace_tab=True shown_clears=True"
+          echo "$OUTPUT" | grep -q "SELFTEST status_ack_on_key=True"
+          echo "$OUTPUT" | grep -q "SELFTEST status_query_reply=True"
+          echo "$OUTPUT" | grep -q "SELFTEST resume_record_accepted=True owner_exit_drops=True"
+          echo "$OUTPUT" | grep -q "SELFTEST resume_saved=True private_file=True token_env=True"
 
       # Voice input (Ctrl+Shift+I): pinned model download, offline
       # recognition, voiceModelsDir, and dictation into a pane (Linux runs
@@ -208,12 +218,23 @@ jobs:
           sleep 2
           DISPLAY_TEST=:98 scripts/test-workspace-tabs.sh
 
+      # Program resume (OSC 7577) with real keys and a real click: a program
+      # reports, wraithcairn quits (SIGTERM), restarts with "ask", Resume.
+      - name: Program resume (real keys + click)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          Xvfb :94 -screen 0 1200x800x24 &
+          sleep 2
+          DISPLAY_TEST=:94 scripts/test-program-resume.sh
+
       - name: Selftest (headless, run 2 - restore)
         if: matrix.os == 'ubuntu-latest'
         run: |
-          OUTPUT=$(timeout 90 xvfb-run -a dotnet run -c Release --no-build -- --selftest 2>&1) || true
+          OUTPUT=$(timeout 150 xvfb-run -a dotnet run -c Release --no-build -- --selftest 2>&1) || true
           echo "$OUTPUT"
           echo "$OUTPUT" | grep -q "SELFTEST phase=restored"
+          echo "$OUTPUT" | grep -q "SELFTEST resume_restored=True rereported=True"
+          echo "$OUTPUT" | grep -q "SELFTEST resume_owner_exit_drops=True"
           echo "$OUTPUT" | grep -q "SELFTEST zoom_roundtrip=True"
           echo "$OUTPUT" | grep -q "SELFTEST workspace_roundtrip=True"
           echo "$OUTPUT" | grep -q "SELFTEST header_drag_swap=True order_restored=True"

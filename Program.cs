@@ -55,6 +55,17 @@ internal static partial class Program
             return;
         }
 
+        // OSC 7577 report vectors, headless (CI and quick checks).
+        if (args.Contains("--protocol-selftest"))
+        {
+            Environment.ExitCode = ProgramResumeSelfTest.Print() ? 0 : 1;
+            return;
+        }
+
+        // OSC 7577: a token from a terminal we run in is not ours to pass on;
+        // each pane gets its own.
+        Environment.SetEnvironmentVariable(ProgramResume.TokenVariable, null);
+
         Updater.CleanupAfterUpdate();
 
         // `wraithcairn voice ...`: model download, devices, transcription. No display.

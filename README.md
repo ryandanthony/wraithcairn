@@ -194,6 +194,19 @@ configured startup program (`⚙`). Drag the bar onto another pane to swap
 the two (Esc cancels). Click to focus, double-click to zoom, right-click for
 the pane menu.
 
+## Program status and resume
+
+wraithcairn speaks Rex's [Program Status](https://www.superlogical.com/rex/docs/build/program-status)
+(OSC 7501) and [Program Resume](https://www.superlogical.com/rex/docs/build/program-resume)
+(OSC 7577) protocols. A program's state (working, blocked, done, error)
+shows in its pane header, and as a badge on workspace tabs and in the
+Layouts menu for what you can't see. `done`/`error` stay until you press a
+key in the pane. Programs that report a resume command (signed with the
+pane's `OSC7577_TOKEN`) come back when the workspace is restored
+(`"resumePrograms"`: `always` (default), `ask`, `off`). Try
+`scripts/demo-program-status.sh` and `scripts/demo-program-resume.sh program`.
+See [docs/guides/program-status-and-resume.md](docs/guides/program-status-and-resume.md).
+
 ## Self-test
 
 `--selftest` builds a layout, checks the Ghostty engine, GPU, search,

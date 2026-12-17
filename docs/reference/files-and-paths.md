@@ -28,6 +28,7 @@ Application Support).
 | `themes/` | Downloaded color themes, one Ghostty-format file per theme (see [Themes](/docs/guides/themes)). |
 | `theme-catalog.json` | Cached copy of the online theme list, so the Themes dialog works offline. |
 | `models/` | The speech model for [voice input](/docs/guides/voice-input), downloaded on first use (about 71 MB). Moved with `voiceModelsDir`. |
+| `resume/` | [Program resume](/docs/guides/program-status-and-resume) records (OSC 7577), one `NAME-HASH.json` per workspace file. Folder 0700, files 0600: a record is a command run later as you. Also short-lived `run-*.args` files a resuming shell reads once and deletes. |
 | `scrollback/` | Per-pane scrollback files (`{paneId}.vt`), only written when `restoreScrollback` is enabled. `workspace.json` uses the folder itself, `layouts/NAME.json` uses `scrollback/NAME/`, a workspace file elsewhere `scrollback/NAME-HASH/`. |
 
 ## Save Timing

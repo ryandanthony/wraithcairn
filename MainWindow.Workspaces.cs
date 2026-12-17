@@ -114,6 +114,7 @@ public sealed partial class MainWindow
             {
                 StopQuietly(control);
                 StopVoiceInputFor(control);
+                ForgetResume(control);
                 _panes.Remove(control);
             }
 
@@ -338,14 +339,18 @@ public sealed partial class MainWindow
                     }
 
                     string oldId = originalIds.TryGetValue(id, out string? o) ? o : id;
+                    RekeyResumeRecords(ws, oldId, id);
                     if (startups.TryGetValue(oldId, out PaneStartup? startup))
                     {
                         Startups[id] = oldId == id ? startup : startup.Clone();
                     }
                 }
 
+                Workspace? outer = _loadingWorkspace;
+                _loadingWorkspace = ws;
                 (TerminalPaneNode rootNode, Dictionary<TerminalControl, TerminalPaneNode> nodes) =
                     BuildPaneTree(root, sessions, ws.ScrollbackDir, originalIds);
+                _loadingWorkspace = outer;
                 Tab tab = MakeTab(rootNode, UniqueLayoutName(
                     savedTab.Title is { Length: > 0 } savedName ? savedName : "layout", ws), ws);
                 foreach ((TerminalControl control, TerminalPaneNode node) in nodes)
@@ -744,7 +749,7 @@ public sealed partial class MainWindow
         (Color background, Color foreground) = HeaderColors(s_paintedTheme ?? Config.ResolvedTheme);
         _tabStrip.SetColors(background, foreground);
         _tabStrip.SetTabs(
-            _workspaces.Select(ws => (ws.Name, ws.Path)).ToList(),
+            _workspaces.Select(ws => (ws.Name, ws.Path, WorkspaceStatus(ws))).ToList(),
             _activeWorkspace is { } active ? _workspaces.IndexOf(active) : -1);
     }
 
