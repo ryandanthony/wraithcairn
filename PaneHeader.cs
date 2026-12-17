@@ -231,6 +231,12 @@ public sealed class PaneHeader : Border
     public void SetVoice(string? text)
     {
         _voice.Text = text is null ? string.Empty : $"\U0001F3A4 {text}   ";
+        if (text is not null && Environment.GetEnvironmentVariable("WRAITHCAIRN_TRACE") == "1"
+            && _voice.Foreground is ISolidColorBrush brush)
+        {
+            // scripts/e2e-voice.sh looks for this color on screen.
+            Console.WriteLine($"TRACE voice indicator color=#{brush.Color.R:x2}{brush.Color.G:x2}{brush.Color.B:x2}");
+        }
     }
 
     public bool IsDragging => _dragging;
