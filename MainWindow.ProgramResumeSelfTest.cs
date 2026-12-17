@@ -54,6 +54,12 @@ public sealed partial class MainWindow
                 return;
             }
 
+            if (OperatingSystem.IsWindows())
+            {
+                Console.WriteLine("SELFTEST resume=skipped (Windows: no POSIX shell line yet)");
+                return;
+            }
+
             List<ResumeRecord> RecordsOf(TerminalControl pane) =>
                 FindTab(pane) is { } t && t.Nodes.TryGetValue(pane, out TerminalPaneNode? n)
                 && ResumeRecordsOf(t.Workspace).TryGetValue(n.Id, out List<ResumeRecord>? l) ? l : [];
