@@ -45,10 +45,15 @@ public sealed partial class MainWindow : Window
     private static readonly Dictionary<string, PaneStartup> Startups = new(StringComparer.Ordinal);
 
     private readonly ContentControl _layoutHost;
-    private readonly TextBlock _status;
+    private readonly StatusBar _status = new();
+    private readonly AttentionPopup _attention;
     private readonly TextBox _searchBox;
     private readonly Border _searchBar;
-    private Menu? _menu;
+    /// <summary>Menu groups shown by the ☰ panel (Shell, Edit, View, Workspace, Pane, Help).</summary>
+    private readonly List<MenuItem> _menuGroups = [];
+    private readonly FloatingLayer _floating = new();
+    private readonly MenuPanel _menuPanel;
+    private readonly DockPanel _root = new();
     private readonly ShellIntegration.LaunchSpec _shell;
     private static readonly AppConfig Config = AppConfig.Load();
     private double _fontSize = Config.FontSize;
@@ -146,7 +151,7 @@ public sealed partial class MainWindow : Window
     private sealed class PaneInfo
     {
         public required PaneHeader Header { get; init; }
-        public required Border Frame { get; init; }
+        public required PaneCard Frame { get; init; }
 
         /// <summary>Title the program set via OSC 0/2, if any.</summary>
         public string? OscTitle { get; set; }
@@ -169,6 +174,9 @@ public sealed partial class MainWindow : Window
         /// <summary>Done/error records the user has seen (pressed a key in the pane since).</summary>
         public HashSet<TerminalProgramStatus> AcknowledgedStatuses { get; } = [];
 
+        /// <summary>Records hidden with "Clear Status" (any state).</summary>
+        public HashSet<TerminalProgramStatus> ClearedStatuses { get; } = [];
+
         /// <summary>"Resume …?" bar (resumePrograms "ask"), while shown.</summary>
         public Control? ResumeBar { get; set; }
     }
@@ -184,8 +192,6 @@ public sealed partial class MainWindow : Window
     /// <summary>Pane whose header is being dragged, and the pane under the pointer.</summary>
     private TerminalControl? _dragSource;
     private TerminalControl? _dragTarget;
-    private static readonly IBrush DropTargetBrush = new SolidColorBrush(Color.Parse("#f9a825"));
-    private static readonly IBrush FocusBrush = new SolidColorBrush(Color.Parse("#89b4fa"));
     private readonly DispatcherTimer _autosave;
     private System.Runtime.InteropServices.PosixSignalRegistration? _sigterm;
     private bool _layoutDirty;
@@ -247,20 +253,27 @@ public sealed partial class MainWindow : Window
             : "wraithcairn";
         Width = 1200;
         Height = 800;
-        Background = ChromeBrush();
+        UiPalette.Current = UiPalette.From(s_paintedTheme ?? Config.ResolvedTheme);
+        Background = UiPalette.Brush(UiPalette.Current.Deep);
         ApplyChromeVariant(s_paintedTheme ?? Config.ResolvedTheme);
 
         _layoutHost = new ContentControl
         {
+            Margin = Chrome.PaneAreaPadding,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
         };
 
-        _status = new TextBlock
+        _menuPanel = new MenuPanel(_floating);
+        _attention = new AttentionPopup(_floating);
+        _status.AttentionRequested += ShowAttentionList;
+        _status.MenuRequested += ShowMenuPanel;
+        _attention.Chosen += target =>
         {
-            Margin = new Thickness(8, 3),
-            FontSize = 12,
-            Foreground = Brushes.Gray,
+            if (target is TerminalControl terminal)
+            {
+                JumpToPane(terminal);
+            }
         };
 
         _searchBox = new TextBox
@@ -279,18 +292,16 @@ public sealed partial class MainWindow : Window
         _searchBox.KeyDown += OnSearchKey;
         _searchBox.TextChanged += (_, _) => RunSearch(select: false);
 
-        DockPanel root = new();
-        Menu menu = BuildMenu();
-        DockPanel.SetDock(menu, Dock.Top);
+        DockPanel root = _root;
+        BuildMenu();
         DockPanel.SetDock(_status, Dock.Bottom);
         DockPanel.SetDock(_searchBar, Dock.Top);
         WireTabStrip();
-        root.Children.Add(menu);
         root.Children.Add(_status);
         root.Children.Add(_tabStrip);
         root.Children.Add(_searchBar);
         root.Children.Add(_layoutHost);
-        Content = root;
+        Content = FloatingLayer.Wrap(root, _floating);
 
         // Intercept our shortcuts before the terminal control eats the keys.
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
@@ -470,7 +481,11 @@ public sealed partial class MainWindow : Window
     /// twice. Headers have no access-key underscores, so Alt+letter still
     /// reaches the shell (readline word movement etc.).
     /// </summary>
-    private Menu BuildMenu()
+    /// <summary>
+    /// Builds the menu groups the ☰ panel shows (see <see cref="MenuPanel"/>).
+    /// The Workspace group is rebuilt every time the panel opens.
+    /// </summary>
+    private void BuildMenu()
     {
         static MenuItem Item(string header, KeyGesture? gesture, Action action)
         {
@@ -505,6 +520,13 @@ public sealed partial class MainWindow : Window
             if (ActiveTab()?.Active is { } control)
             {
                 _ = RestartPaneAsync(control);
+            }
+        }));
+        pane.Items.Add(Item("Don't Resume This Program", null, () =>
+        {
+            if (ActiveTab()?.Active is { } control)
+            {
+                DontResume(control);
             }
         }));
         pane.Items.Add(new Separator());
@@ -546,13 +568,6 @@ public sealed partial class MainWindow : Window
             tabPosition.Items.Add(item);
         }
 
-        tabPosition.SubmenuOpened += (_, _) =>
-        {
-            foreach (MenuItem item in tabPosition.Items.OfType<MenuItem>())
-            {
-                item.IsChecked = (string?)item.Header == Config.ResolvedTabPosition.ToString();
-            }
-        };
         view.Items.Add(tabPosition);
 
         MenuItem help = new() { Header = "Help" };
@@ -564,53 +579,45 @@ public sealed partial class MainWindow : Window
         about.Click += async (_, _) => await AppInfo.ShowAboutAsync(this);
         help.Items.Add(about);
 
-        MenuItem workspaces = new() { Header = "Workspaces" };
-        workspaces.SubmenuOpened += (_, e) =>
-        {
-            if (ReferenceEquals(e.Source, workspaces))
-            {
-                RebuildWorkspacesMenu(workspaces);
-            }
-        };
-        RebuildWorkspacesMenu(workspaces);
+        MenuItem workspace = new() { Header = "Workspace" };
+        RebuildWorkspaceMenu(workspace);
 
-        MenuItem layouts = new() { Header = "Layouts" };
-        layouts.SubmenuOpened += (_, e) =>
-        {
-            // SubmenuOpened bubbles: opening "Open Saved Layout" also raises it
-            // here. Rebuilding then would replace the submenu the user is
-            // pointing at with fresh, detached items, so clicks did nothing.
-            if (ReferenceEquals(e.Source, layouts))
-            {
-                RebuildLayoutsMenu(layouts);
-            }
-        };
-        RebuildLayoutsMenu(layouts);
+        _menuGroups.AddRange([shell, edit, view, workspace, pane, help]);
 
-        Menu menu = new() { FontSize = 12 };
-        menu.Items.Add(shell);
-        menu.Items.Add(edit);
-        menu.Items.Add(workspaces);
-        menu.Items.Add(layouts);
-        menu.Items.Add(view);
-        menu.Items.Add(pane);
-        menu.Items.Add(help);
-
-        // Clicking the menu takes keyboard focus; hand it back to the active
-        // pane afterwards (unless the action opened the find bar).
-        menu.Closed += (_, _) => Dispatcher.UIThread.Post(() =>
+        // The panel takes keyboard focus; hand it back to the active pane
+        // afterwards, unless the action opened the find bar or a dialog
+        // (Themes, Configure Pane...): focusing the pane would pull keyboard
+        // focus back to this window and typing would land in the shell.
+        _menuPanel.Closed += () => Dispatcher.UIThread.Post(() =>
         {
-            // Not when the action opened the find bar or a dialog (Themes,
-            // Configure Pane...): focusing the pane would pull keyboard focus
-            // back to this window and typing would land in the shell.
             if (!_searchBar.IsVisible && !OwnedWindows.Any(w => w.IsVisible))
             {
                 ActiveTab()?.Active?.Focus();
             }
         }, DispatcherPriority.Background);
+    }
 
-        _menu = menu;
-        return menu;
+    /// <summary>Menu group by header ("Shell", "Edit", "View", "Workspace", "Pane", "Help").</summary>
+    private MenuItem? MenuGroup(string header) => _menuGroups.FirstOrDefault(m => (string?)m.Header == header);
+
+    /// <summary>Where the ☰ button is: top of the strip, or the status bar while the strip is hidden.</summary>
+    private Control MenuAnchor => _status.ShowMenuButton ? _status.MenuButton : _tabStrip.MenuButton;
+
+    /// <summary>Opens the ☰ panel under <paramref name="anchor"/>.</summary>
+    private void ShowMenuPanel(Control anchor)
+    {
+        if (MenuGroup("Workspace") is { } workspace)
+        {
+            RebuildWorkspaceMenu(workspace);
+        }
+
+        foreach (MenuItem position in MenuGroup("View")?.Items.OfType<MenuItem>()
+            .FirstOrDefault(m => (string?)m.Header == "Tab Position")?.Items.OfType<MenuItem>() ?? [])
+        {
+            position.IsChecked = (string?)position.Header == Config.ResolvedTabPosition.ToString();
+        }
+
+        _menuPanel.Open(anchor, _menuGroups);
     }
 
     private const string DocsBaseUrl = "https://ryandanthony.github.io/wraithcairn/docs/";
@@ -630,138 +637,118 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // ----- layouts menu ---------------------------------------------------
+    // ----- workspace menu -------------------------------------------------
 
     /// <summary>
-    /// Layouts menu, rebuilt each time it opens:
-    ///   [switch]  one entry per open layout (current one checked)
-    ///   New Layout / Rename / Close
-    ///   Save Layout As / Open Saved Layout / Delete Saved
+    /// Workspace group of the ☰ panel, rebuilt each time the panel opens:
+    ///   Jump to Next That Needs You
+    ///   Switch Workspace / Switch Layout, Next Workspace / Next Layout
+    ///   New / Open / Recent workspace, Rename / Close workspace
+    ///   New / Rename / Close layout
+    ///   Save Layout As / Open Saved Layout / Delete Saved Layout
     /// </summary>
-    private void RebuildLayoutsMenu(MenuItem layouts)
+    private void RebuildWorkspaceMenu(MenuItem menu)
     {
-        layouts.Items.Clear();
+        menu.Items.Clear();
 
         static KeyGesture Gesture(Key key, KeyModifiers modifiers = KeyModifiers.Control | KeyModifiers.Shift) =>
             new(key, modifiers);
 
-        // Switch between open layouts.
+        MenuItem Item(string header, Action action, KeyGesture? gesture = null, bool enabled = true)
+        {
+            MenuItem item = new() { Header = header, InputGesture = gesture, IsEnabled = enabled };
+            item.Click += (_, _) => action();
+            return item;
+        }
+
+        menu.Items.Add(Item("Jump to Next That Needs You", JumpToNextAttention, Gesture(Key.J)));
+        menu.Items.Add(new Separator());
+
+        MenuItem switchWorkspace = new() { Header = "Switch Workspace", IsEnabled = _workspaces.Count > 1 };
+        foreach (Workspace ws in _workspaces)
+        {
+            MenuItem item = new() { Header = ws.Name, ToggleType = MenuItemToggleType.Radio, IsChecked = ReferenceEquals(ws, _activeWorkspace) };
+            ToolTip.SetTip(item, ws.Path);
+            item.Click += (_, _) => ActivateWorkspace(ws);
+            switchWorkspace.Items.Add(item);
+        }
+
+        MenuItem switchLayout = new() { Header = "Switch Layout", IsEnabled = Layouts.Count > 1 };
         for (int i = 0; i < Layouts.Count; i++)
         {
             Tab tab = Layouts[i];
-            bool current = ReferenceEquals(tab, CurrentLayout);
-            int panes = tab.Nodes.Count;
             MenuItem item = new()
             {
-                Header = $"{LayoutMenuBadge(tab)}{tab.Name}   ({panes} pane{(panes == 1 ? "" : "s")})",
+                Header = $"{LayoutMenuBadge(tab)}{tab.Name}",
                 ToggleType = MenuItemToggleType.Radio,
-                IsChecked = current,
+                IsChecked = ReferenceEquals(tab, CurrentLayout),
                 InputGesture = i < 9 ? new KeyGesture(Key.D1 + i, KeyModifiers.Alt) : null,
             };
             item.Click += (_, _) => SwitchToLayout(tab);
-            layouts.Items.Add(item);
+            switchLayout.Items.Add(item);
         }
 
-        layouts.Items.Add(new Separator());
+        menu.Items.Add(switchWorkspace);
+        menu.Items.Add(switchLayout);
+        menu.Items.Add(Item("Next Workspace", () => CycleWorkspace(1), new KeyGesture(Key.Tab, KeyModifiers.Control), _workspaces.Count > 1));
+        menu.Items.Add(Item("Next Layout", () => CycleTab(1), new KeyGesture(Key.PageDown, KeyModifiers.Control), Layouts.Count > 1));
+        menu.Items.Add(new Separator());
 
-        MenuItem next = new() { Header = "Next Layout", InputGesture = new KeyGesture(Key.PageDown, KeyModifiers.Control) };
-        next.Click += (_, _) => CycleTab(1);
-        next.IsEnabled = Layouts.Count > 1;
-        MenuItem prev = new() { Header = "Previous Layout", InputGesture = new KeyGesture(Key.PageUp, KeyModifiers.Control) };
-        prev.Click += (_, _) => CycleTab(-1);
-        prev.IsEnabled = Layouts.Count > 1;
-        layouts.Items.Add(next);
-        layouts.Items.Add(prev);
-        layouts.Items.Add(new Separator());
-
-        MenuItem newLayout = new() { Header = "New Layout…", InputGesture = Gesture(Key.T) };
-        newLayout.Click += async (_, _) =>
+        foreach (MenuItem item in WorkspaceFileItems())
         {
-            string? name = await PromptForNameAsync("New Layout", UniqueLayoutName("layout"), "Create");
-            if (name is not null)
-            {
-                await NewTabAsync(null, UniqueLayoutName(name));
-            }
-        };
-        layouts.Items.Add(newLayout);
+            menu.Items.Add(item);
+        }
 
-        MenuItem rename = new() { Header = "Rename Layout…", IsEnabled = CurrentLayout is not null };
-        rename.Click += async (_, _) => await RenameActiveLayoutAsync();
-        layouts.Items.Add(rename);
+        menu.Items.Add(Item("Rename Workspace\u2026", () => { if (_activeWorkspace is { } ws) { _ = RenameWorkspaceAsync(ws); } }, enabled: _activeWorkspace is not null));
+        menu.Items.Add(Item("Close Workspace", () => { if (_activeWorkspace is { } ws) { CloseWorkspace(ws); } }, enabled: _activeWorkspace is not null));
+        menu.Items.Add(new Separator());
 
-        MenuItem close = new() { Header = "Close Layout", IsEnabled = CurrentLayout is not null };
-        close.Click += (_, _) =>
-        {
-            if (CurrentLayout is { } t)
-            {
-                CloseTab(t);
-            }
-        };
-        layouts.Items.Add(close);
-
-        layouts.Items.Add(new Separator());
+        menu.Items.Add(Item("Rename Layout\u2026", () => _ = RenameActiveLayoutAsync(), enabled: CurrentLayout is not null));
+        menu.Items.Add(Item("Close Layout", () => { if (CurrentLayout is { } t) { CloseTab(t); } }, enabled: CurrentLayout is not null));
+        menu.Items.Add(new Separator());
 
         // Saved (named) layouts on disk.
-        MenuItem saveAs = new() { Header = "Save Layout As…" };
-        saveAs.Click += async (_, _) => await SaveActiveLayoutAsAsync();
-        layouts.Items.Add(saveAs);
-
+        menu.Items.Add(Item("Save Layout As\u2026", () => _ = SaveActiveLayoutAsAsync()));
         IReadOnlyList<string> names = NamedLayouts.List();
         MenuItem open = new() { Header = "Open Saved Layout", IsEnabled = names.Count > 0 };
         MenuItem delete = new() { Header = "Delete Saved Layout", IsEnabled = names.Count > 0 };
         foreach (string name in names)
         {
-            MenuItem o = new() { Header = name };
-            o.Click += async (_, _) => await OpenSavedLayoutAsync(name);
-            open.Items.Add(o);
-
-            MenuItem d = new() { Header = name };
-            d.Click += async (_, _) => await DeleteSavedLayoutAsync(name);
-            delete.Items.Add(d);
+            open.Items.Add(Item(name, () => _ = OpenSavedLayoutAsync(name)));
+            delete.Items.Add(Item(name, () => _ = DeleteSavedLayoutAsync(name)));
         }
 
-        layouts.Items.Add(open);
-        layouts.Items.Add(delete);
+        menu.Items.Add(open);
+        menu.Items.Add(delete);
     }
 
     /// <summary>
-    /// Selftest helper: opens Layouts, then a saved-layout submenu, the way a
-    /// mouse does (IsSubMenuOpen raises the real SubmenuOpened events), then
-    /// clicks the entry for <paramref name="name"/>.
+    /// Selftest helper: opens the ☰ panel, then a saved-layout submenu, the
+    /// way a mouse does, then picks the entry for <paramref name="name"/>.
     /// </summary>
     private async Task<(bool Opened, bool Deleted)> DriveSavedLayoutMenuAsync(string name)
     {
-        MenuItem? LayoutsMenu() => _menu?.Items.OfType<MenuItem>().FirstOrDefault(m => (string?)m.Header == "Layouts");
-
-        async Task<MenuItem?> OpenSubmenuEntryAsync(string submenu)
+        async Task<bool> PickAsync(string submenu)
         {
-            if (LayoutsMenu() is not { } layouts)
+            ShowMenuPanel(MenuAnchor);
+            await Task.Delay(150);
+            if (!_menuPanel.Choose("Workspace", submenu) || _menuPanel.LastSubmenu is not { } opened)
             {
-                return null;
+                _menuPanel.Close();
+                return false;
             }
 
-            layouts.IsSubMenuOpen = true;
             await Task.Delay(150);
-            MenuItem? parent = layouts.Items.OfType<MenuItem>().FirstOrDefault(m => (string?)m.Header == submenu);
-            if (parent is null)
-            {
-                return null;
-            }
-
-            parent.IsSubMenuOpen = true;
-            await Task.Delay(150);
-
-            // The entry must still belong to the menu that is on screen.
-            bool parentStillShown = layouts.Items.Contains(parent) && parent.IsSubMenuOpen;
-            MenuItem? entry = parent.Items.OfType<MenuItem>().FirstOrDefault(m => (string?)m.Header == name);
-            return parentStillShown ? entry : null;
+            MenuItem? entry = opened.Items.OfType<MenuItem>().FirstOrDefault(m => (string?)m.Header == name);
+            entry?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            opened.Close();
+            return entry is not null;
         }
 
         int before = Layouts.Count;
         bool opened = false;
-        if (await OpenSubmenuEntryAsync("Open Saved Layout") is { } openEntry)
+        if (await PickAsync("Open Saved Layout"))
         {
-            openEntry.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await Task.Delay(1500);
             opened = Layouts.Count == before + 1;
             if (opened)
@@ -770,18 +757,15 @@ public sealed partial class MainWindow : Window
             }
         }
 
-        LayoutsMenu()?.Close();
         bool deleted = false;
-        if (await OpenSubmenuEntryAsync("Delete Saved Layout") is { } deleteEntry)
+        _skipDeleteConfirm = true;
+        if (await PickAsync("Delete Saved Layout"))
         {
-            _skipDeleteConfirm = true;
-            deleteEntry.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await Task.Delay(300);
-            _skipDeleteConfirm = false;
             deleted = !NamedLayouts.List().Contains(name);
         }
 
-        LayoutsMenu()?.Close();
+        _skipDeleteConfirm = false;
         return (opened, deleted);
     }
 
@@ -797,6 +781,7 @@ public sealed partial class MainWindow : Window
         {
             tab.Name = UniqueLayoutName(name);
             UpdateWindowTitle(tab);
+            RefreshTabStrip();
             MarkLayoutDirty();
         }
 
@@ -857,7 +842,7 @@ public sealed partial class MainWindow : Window
             MarkLayoutDirty();
         }
 
-        _status.Text = $"saved layout \"{name}\" -> {path}";
+        _status.ShowMessage($"saved layout \"{name}\" -> {TildePath(path)}");
         tab.Active?.Focus();
     }
 
@@ -949,11 +934,11 @@ public sealed partial class MainWindow : Window
         try
         {
             NamedLayouts.Delete(name);
-            _status.Text = $"deleted saved layout \"{name}\"";
+            _status.ShowMessage($"deleted saved layout \"{name}\"");
         }
         catch (Exception ex)
         {
-            _status.Text = $"couldn't delete \"{name}\": {ex.Message}";
+            _status.ShowMessage($"couldn't delete \"{name}\": {ex.Message}");
         }
 
         ActiveTab()?.Active?.Focus();
@@ -1417,8 +1402,7 @@ public sealed partial class MainWindow : Window
             // Drive "Pane > Split Right" through the real menu item, on the
             // /tmp tab so the main tab's layout stays as built above.
             Tab? tmpTab = Layouts.Count > 1 ? Layouts[1] : null;
-            MenuItem? splitRight = _menu?.Items.OfType<MenuItem>()
-                .FirstOrDefault(m => (string?)m.Header == "Pane")?.Items.OfType<MenuItem>()
+            MenuItem? splitRight = MenuGroup("Pane")?.Items.OfType<MenuItem>()
                 .FirstOrDefault(m => (string?)m.Header == "Split Right");
             if (tmpTab is not null && splitRight is not null)
             {
@@ -1437,8 +1421,7 @@ public sealed partial class MainWindow : Window
                     ("Split Up", TerminalPaneSplitOrientation.Vertical),
                 })
                 {
-                    MenuItem? item = _menu?.Items.OfType<MenuItem>()
-                        .FirstOrDefault(m => (string?)m.Header == "Pane")?.Items.OfType<MenuItem>()
+                    MenuItem? item = MenuGroup("Pane")?.Items.OfType<MenuItem>()
                         .FirstOrDefault(m => (string?)m.Header == header);
                     int count = tmpTab.Nodes.Count;
                     HashSet<TerminalControl> existing = [.. tmpTab.Nodes.Keys];
@@ -1539,8 +1522,8 @@ public sealed partial class MainWindow : Window
             NamedLayouts.Delete(probe);
             SaveWorkspace();
 
-            // Menu bar order and the Help / Pane contents.
-            List<MenuItem> top = _menu?.Items.OfType<MenuItem>().ToList() ?? [];
+            // Menu groups (☰ panel) order and the Help / Pane contents.
+            List<MenuItem> top = _menuGroups;
             string order = string.Join(",", top.Select(m => (string?)m.Header));
             List<string?> Headers(string menu) => top.FirstOrDefault(m => (string?)m.Header == menu)?
                 .Items.OfType<MenuItem>().Select(m => m.Header as string).ToList() ?? [];
@@ -1548,7 +1531,7 @@ public sealed partial class MainWindow : Window
                 && Headers("Help").Any(h => h?.StartsWith("About wraithcairn") == true);
             bool closeInPane = Headers("Pane").Contains("Close Pane") && !Headers("Shell").Contains("Close Pane");
             bool viewClean = !Headers("View").Any(h => h == "Check for Updates\u2026" || h?.StartsWith("About") == true);
-            Console.WriteLine($"SELFTEST menu_order={order == "Shell,Edit,Workspaces,Layouts,View,Pane,Help"} help_menu={helpOk} close_in_pane={closeInPane} view_clean={viewClean} ({order})");
+            Console.WriteLine($"SELFTEST menu_order={order == "Shell,Edit,View,Workspace,Pane,Help"} help_menu={helpOk} close_in_pane={closeInPane} view_clean={viewClean} ({order})");
 
             ProgramResumeSelfTest.Print();
             await RunProgramStatusSelfTestAsync();
@@ -1589,7 +1572,7 @@ public sealed partial class MainWindow : Window
                 $"{new string('a', 64)}  wraithcairn-9.8.7-{rid}.{ext}\n{new string('b', 64)}  wraithcairn-9.8.7-other-x64.zip\n");
             Environment.SetEnvironmentVariable("WRAITHCAIRN_RELEASES_URL", fake);
 
-            MenuItem? help = _menu?.Items.OfType<MenuItem>().FirstOrDefault(m => (string?)m.Header == "Help");
+            MenuItem? help = MenuGroup("Help");
             MenuItem? item = help?.Items.OfType<MenuItem>().FirstOrDefault(m => (string?)m.Header == "Check for Updates\u2026");
             if (item is null)
             {
@@ -1725,7 +1708,9 @@ public sealed partial class MainWindow : Window
             bool commentsKept = originalConfig is null || !originalConfig.Contains("//", StringComparison.Ordinal)
                 || configText.Contains("//", StringComparison.Ordinal);
             bool allPanes = Windows.All(w => w.AllLayouts.All(t => t.Nodes.Keys.All(c => Bg(c) == Expected(first))));
-            bool chrome = Background is SolidColorBrush sb && sb.Color.ToUInt32() == Expected(first);
+            UiPalette firstPalette = UiPalette.From(first.ToTerminalTheme());
+            bool chrome = Background is SolidColorBrush sb && sb.Color == firstPalette.Deep
+                && UiPalette.Current.Background == firstPalette.Background;
             Console.WriteLine($"SELFTEST theme_apply={applied && Config.Theme == first.Name && allPanes && chrome} "
                 + $"downloaded={downloaded} saved={saved} comments_kept={commentsKept}");
 
@@ -2013,6 +1998,7 @@ public sealed partial class MainWindow : Window
         else if (ctrlShift && e.Key == Key.F) { OpenSearch(); e.Handled = true; }
         else if (ctrlShift && e.Key == Key.K && ActiveTab()?.Active is { } clearTarget) { clearTarget.ClearScrollback(); e.Handled = true; }
         else if (ctrlShift && e.Key == Key.I) { _ = ToggleVoiceInputAsync(); e.Handled = true; }
+        else if (ctrlShift && e.Key == Key.J) { JumpToNextAttention(); e.Handled = true; }
         else if (ctrlShift && e.Key == Key.N) { new MainWindow(null, isPrimary: false).Show(); e.Handled = true; }
         else if (ctrlShift && e.Key is Key.OemPlus or Key.Add) { EqualizeSplits(); e.Handled = true; }
         else if (ctrlShift && !alt && e.Key == Key.Tab) { CycleWorkspace(-1); e.Handled = true; }
@@ -2402,20 +2388,16 @@ public sealed partial class MainWindow : Window
             workingDirectory: cwd,
             transportId: TerminalTransportIds.Pty);
 
-        (Color background, Color foreground) = HeaderColors(s_paintedTheme ?? Config.ResolvedTheme);
-        PaneHeader header = new(background, foreground);
+        PaneHeader header = new();
         DockPanel.SetDock(header, Dock.Top);
 
+        ScrollViewer scroller = TerminalPaneLayout.CreatePaneScrollViewer(terminal);
+        scroller.Margin = Chrome.TerminalMargin;
         DockPanel body = new();
         body.Children.Add(header);
-        body.Children.Add(TerminalPaneLayout.CreatePaneScrollViewer(terminal));
+        body.Children.Add(scroller);
 
-        Border paneBorder = new()
-        {
-            Child = body,
-            BorderThickness = new Thickness(1),
-            BorderBrush = Brushes.Transparent,
-        };
+        PaneCard paneBorder = new(body);
         paneBorder.ContextMenu = BuildPaneContextMenu(terminal);
         node.SetLeaf(terminal, paneBorder);
 
@@ -2462,6 +2444,10 @@ public sealed partial class MainWindow : Window
         configure.Click += (_, _) => { terminal.Focus(); _ = ConfigurePaneAsync(); };
         MenuItem restart = new() { Header = "Restart Pane" };
         restart.Click += (_, _) => _ = RestartPaneAsync(terminal);
+        MenuItem dontResume = new() { Header = "\u27f2  Don't Resume This Program" };
+        dontResume.Click += (_, _) => DontResume(terminal);
+        MenuItem clearStatus = new() { Header = "Clear Status" };
+        clearStatus.Click += (_, _) => ClearProgramStatus(terminal);
         MenuItem right = new() { Header = "Split Right" };
         right.Click += (_, _) => { terminal.Focus(); _ = SplitAsync(TerminalPaneSplitOrientation.Horizontal); };
         MenuItem down = new() { Header = "Split Down" };
@@ -2479,6 +2465,8 @@ public sealed partial class MainWindow : Window
         menu.Items.Add(copy);
         menu.Items.Add(paste);
         menu.Items.Add(new Separator());
+        menu.Items.Add(dontResume);
+        menu.Items.Add(clearStatus);
         menu.Items.Add(configure);
         menu.Items.Add(restart);
         menu.Items.Add(new Separator());
@@ -2495,6 +2483,8 @@ public sealed partial class MainWindow : Window
         menu.Opening += (_, _) =>
         {
             copy.IsEnabled = terminal.HasSelection;
+            dontResume.IsVisible = IsResumable(terminal);
+            clearStatus.IsVisible = _panes.TryGetValue(terminal, out PaneInfo? shown) && shown.Status.IsNotable;
             voice.Header = IsDictatingInto(terminal) ? "Stop Voice Input" : "Voice Input";
             terminal.Focus();
         };
@@ -2636,6 +2626,7 @@ public sealed partial class MainWindow : Window
 
         Layouts.RemoveAt(from);
         Layouts.Insert(to, tab);
+        RefreshTabStrip();
         MarkLayoutDirty();
     }
 
@@ -2747,7 +2738,7 @@ public sealed partial class MainWindow : Window
         TerminalPaneNode first = newPaneFirst ? newLeaf : activeNode;
         TerminalPaneNode second = newPaneFirst ? activeNode : newLeaf;
         Grid grid = TerminalPaneLayout.CreateSplitGrid(
-            orientation, 0.5, first.Visual, second.Visual);
+            orientation, 0.5, first.Visual, second.Visual, Chrome.SplitterThickness);
         splitNode.SetSplit(orientation, 0.5, first, second, grid);
 
         if (activeNode.Parent is null || parentGrid is null)
@@ -2915,23 +2906,28 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// Rings around a layout's pane cards: drop target while dragging, then a
+    /// blocked or failed program, then focus (only when there are several).
+    /// </summary>
     private void UpdateFocusBorders(Tab tab)
     {
         bool multiplePanes = tab.Nodes.Count > 1;
-        foreach ((TerminalControl control, TerminalPaneNode node) in tab.Nodes)
+        foreach (TerminalControl control in tab.Nodes.Keys)
         {
-            bool active = ReferenceEquals(control, tab.Active);
-            if (node.LeafContainer is Border border)
+            if (!_panes.TryGetValue(control, out PaneInfo? info))
             {
-                border.BorderBrush = ReferenceEquals(control, _dragTarget)
-                    ? DropTargetBrush
-                    : multiplePanes && active ? FocusBrush : Brushes.Transparent;
+                continue;
             }
 
-            if (_panes.TryGetValue(control, out PaneInfo? info))
-            {
-                info.Header.SetActive(multiplePanes && active);
-            }
+            bool focused = multiplePanes && ReferenceEquals(control, tab.Active);
+            info.Header.SetActive(focused);
+            info.Frame.SetRing(
+                ReferenceEquals(control, _dragTarget) ? PaneRing.Drop
+                : info.Status.Level == StatusLevel.Blocked ? PaneRing.Warn
+                : info.Status.Level == StatusLevel.Error ? PaneRing.Error
+                : focused ? PaneRing.Focus
+                : PaneRing.None);
         }
     }
 
@@ -3091,9 +3087,9 @@ public sealed partial class MainWindow : Window
         {
             _dragTarget = target;
             UpdateFocusBorders(tab);
-            _status.Text = target is not null && _panes.TryGetValue(target, out PaneInfo? info)
+            _status.ShowMessage(target is not null && _panes.TryGetValue(target, out PaneInfo? info)
                 ? $"drop to swap with \"{info.Header.TitleText}\"   (Esc cancels)"
-                : "drag onto another pane to swap   (Esc cancels)";
+                : "drag onto another pane to swap   (Esc cancels)");
         }
     }
 
@@ -3455,7 +3451,7 @@ public sealed partial class MainWindow : Window
                 ? TerminalPaneSplitOrientation.Vertical
                 : TerminalPaneSplitOrientation.Horizontal;
 
-        Grid grid = TerminalPaneLayout.CreateSplitGrid(orientation, split.Ratio, first.Visual, second.Visual);
+        Grid grid = TerminalPaneLayout.CreateSplitGrid(orientation, split.Ratio, first.Visual, second.Visual, Chrome.SplitterThickness);
         TerminalPaneNode node = new(saved.Id is { Length: > 0 } splitId ? splitId : $"pane-{++_paneCounter}");
         if (saved.Id is not null && saved.Id.StartsWith("pane-", StringComparison.Ordinal)
             && int.TryParse(saved.Id.AsSpan(5), out int splitN) && splitN > _paneCounter)
@@ -3514,6 +3510,7 @@ public sealed partial class MainWindow : Window
 
         s_paintedFingerprint = fingerprint;
         s_paintedTheme = theme;
+        UiPalette.Current = UiPalette.From(theme);
         foreach (MainWindow window in Windows.ToArray())
         {
             window.PaintTheme(theme);
@@ -3522,10 +3519,10 @@ public sealed partial class MainWindow : Window
 
     private void PaintTheme(TerminalTheme? theme)
     {
-        Background = ChromeBrush(theme);
+        Background = UiPalette.Brush(UiPalette.Current.Deep);
         ApplyChromeVariant(theme);
-        (Color background, Color foreground) = HeaderColors(theme);
         RefreshTabStrip();
+        _status.ApplyPalette();
         foreach (Tab tab in AllLayouts)
         {
             foreach (TerminalControl control in tab.Nodes.Keys)
@@ -3533,10 +3530,13 @@ public sealed partial class MainWindow : Window
                 control.ApplyTheme(theme ?? FallbackTheme);
                 if (_panes.TryGetValue(control, out PaneInfo? info))
                 {
-                    info.Header.SetColors(background, foreground);
+                    info.Header.ApplyPalette();
+                    info.Frame.ApplyPalette(UiPalette.Current);
                 }
             }
         }
+
+        RefreshProgramStatus();
     }
 
     /// <summary>Shows a theme on every pane without saving it (picker preview).</summary>
@@ -3774,18 +3774,18 @@ public sealed partial class MainWindow : Window
             return; // the status bar describes the shown layout only
         }
 
-        string engine = tab.Active?.VtProcessorPreference.ToString() ?? "?";
         string ghostty = GhosttyVtProcessor.IsAvailable() ? "libghostty-vt" : "managed VT";
         string cwd = tab.Active is { } c && tab.Nodes.TryGetValue(c, out TerminalPaneNode? node)
-            ? node.WorkingDirectory ?? "~"
+            ? TildePath(node.WorkingDirectory ?? "~")
             : "~";
         int panes = tab.Nodes.Count;
-        string integrated = _shell.Integrated ? $"{_shell.ShellName}+osc7" : _shell.ShellName;
+        string integrated = _shell.Integrated ? $"{_shell.ShellName} + shell integration" : _shell.ShellName;
         string program = tab.Active is { } ac && tab.Nodes.TryGetValue(ac, out TerminalPaneNode? an)
             && StartupFor(an) is { HasCommand: true } su
-                ? $"  |  runs: {su.Command} {string.Join(' ', su.Args)}".TrimEnd()
-                : string.Empty;
-        _status.Text = $"{ghostty}  |  {integrated}  |  {panes} pane(s)  |  {cwd}{program}  |  workspace -> {tab.Workspace.Path}";
+                ? $"{su.Command} {string.Join(' ', su.Args)}".TrimEnd()
+                : "login shell";
+        _status.SetContext(cwd, panes, tab.Workspace.Name, tab.Name,
+            $"{ghostty} \u00b7 {integrated}\nworkspace: {TildePath(tab.Workspace.Path)}\nruns: {program}");
     }
 
     private static string NormalizeCwd(string cwd)

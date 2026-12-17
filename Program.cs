@@ -1,6 +1,9 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 
 namespace Wraithcairn;
@@ -317,6 +320,12 @@ public sealed class App : Application
     public override void Initialize()
     {
         Styles.Add(new FluentTheme());
+
+        // Pane splitters are invisible: the gap between pane cards shows the backdrop.
+        Styles.Add(new Style(x => x.OfType<GridSplitter>())
+        {
+            Setters = { new Setter(GridSplitter.BackgroundProperty, Brushes.Transparent) },
+        });
         RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
     }
 

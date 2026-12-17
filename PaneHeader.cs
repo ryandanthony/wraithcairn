@@ -1,36 +1,48 @@
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace Wraithcairn;
 
 /// <summary>
-/// Narrow bar above each pane: a grip, the pane title, and its context
-/// (folder, running command, last exit code, configured startup program).
+/// Inset bar at the top of each pane card (Soft look): grip, title and
+/// context (folder, running command, last exit code) on the left; on the
+/// right the resume marker (⟲), a "↻ resumed" chip after a restore, and the
+/// program status chip (OSC 7501), with a progress line along the bottom
+/// while a program reports progress.
 ///
 /// Dragging the bar onto another pane swaps the two panes. The header only
 /// detects the gesture; <see cref="MainWindow"/> hit-tests and swaps.
 /// Click focuses the pane, double-click toggles zoom, right-click shows the
-/// pane context menu (inherited from the pane container).
+/// pane context menu (inherited from the pane card).
 /// </summary>
 public sealed class PaneHeader : Border
 {
     /// <summary>Pixels the pointer must travel before a press becomes a drag.</summary>
     private const double DragThreshold = 6;
 
+    /// <summary>How long the "↻ resumed" chip stays (it fades over the last part).</summary>
+    private static readonly TimeSpan ResumedChipTime = TimeSpan.FromSeconds(10);
+
+    private const string DefaultTip = "Drag onto another pane to swap. Double-click to zoom.";
+
     private readonly TextBlock _text;
-    private readonly Run _grip;
-    private readonly Run _voice;
-    private readonly Run _status;
-    private readonly Run _title;
-    private readonly Run _context;
-    private IBrush _idleBackground = Brushes.Transparent;
-    private IBrush _activeBackground = Brushes.Transparent;
-    private IBrush _titleBrush = Brushes.White;
-    private IBrush _contextBrush = Brushes.Gray;
+    private readonly Run _grip = new("\u283f  ");
+    private readonly Run _voice = new() { FontWeight = FontWeight.SemiBold };
+    private readonly Run _title = new() { FontWeight = FontWeight.SemiBold };
+    private readonly Run _context = new();
+    private readonly TextBlock _resumeIcon;
+    private readonly StatusChip _resumedChip = new();
+    private readonly StatusChip _statusChip = new();
+    private readonly DockPanel _chips;
+    private readonly Border _progress;
+    private DispatcherTimer? _resumedTimer;
+    private byte? _progressValue;
     private bool _active;
 
     private Point? _pressPoint;
@@ -51,74 +63,162 @@ public sealed class PaneHeader : Border
     /// <summary>Raised when the drag ends; position is null when cancelled.</summary>
     public event Action<Point?>? DragEnded;
 
-    public PaneHeader(Color background, Color foreground)
+    public PaneHeader()
     {
-        _grip = new Run("\u283f ");
-        _voice = new Run { FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#f38ba8")) };
-        _status = new Run { FontWeight = FontWeight.SemiBold };
-        _title = new Run { FontWeight = FontWeight.SemiBold };
-        _context = new Run();
-
-        _text = new TextBlock
-        {
-            FontSize = 12,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            TextWrapping = TextWrapping.NoWrap,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+        _text = Chrome.Text();
         _text.Inlines!.Add(_grip);
         _text.Inlines.Add(_voice);
-        _text.Inlines.Add(_status);
         _text.Inlines.Add(_title);
         _text.Inlines.Add(_context);
 
-        Child = _text;
-        Padding = new Thickness(6, 2);
-        SetColors(background, foreground);
+        _resumeIcon = Chrome.Text("\u27f2", size: 13);
+        _resumeIcon.Margin = new Thickness(0, 0, 6, 0);
+        _resumeIcon.IsVisible = false;
+        _resumedChip.Margin = new Thickness(0, 0, 6, 0);
+        _resumedChip.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(1.5) }];
+        DockPanel.SetDock(_resumeIcon, Dock.Left);
+        DockPanel.SetDock(_resumedChip, Dock.Left);
+        _chips = new DockPanel { LastChildFill = true, Margin = new Thickness(8, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        _chips.Children.Add(_resumeIcon);
+        _chips.Children.Add(_resumedChip);
+        _chips.Children.Add(_statusChip);
+        Grid.SetColumn(_chips, 1);
+
+        _progress = new Border
+        {
+            Height = 3,
+            CornerRadius = new CornerRadius(1.5),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            IsVisible = false,
+            Transitions = [new DoubleTransition { Property = WidthProperty, Duration = TimeSpan.FromMilliseconds(350) }],
+        };
+        Grid.SetColumnSpan(_progress, 2);
+
+        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        grid.Children.Add(_text);
+        grid.Children.Add(_chips);
+        grid.Children.Add(_progress);
+
+        Child = grid;
+        Height = Chrome.HeaderHeight;
+        Margin = Chrome.HeaderMargin;
+        Padding = new Thickness(8, 0);
+        CornerRadius = new CornerRadius(Chrome.HeaderRadius);
+        ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.Hand);
         ToolTip.SetTip(this, DefaultTip);
+        ApplyPalette();
+
+        // Chips get at most ~60% of the bar; the title keeps the rest.
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == BoundsProperty)
+            {
+                _chips.MaxWidth = Math.Max(0, (Bounds.Width - Padding.Left - Padding.Right) * 0.62);
+                LayoutProgress();
+            }
+        };
     }
 
-    private const string DefaultTip = "Drag onto another pane to swap. Double-click to zoom.";
-
-    /// <summary>Recolors the bar from the terminal theme (live theme switch).</summary>
-    public void SetColors(Color background, Color foreground)
+    /// <summary>Recolors from <see cref="UiPalette.Current"/> (live theme switch).</summary>
+    public void ApplyPalette()
     {
-        _idleBackground = new SolidColorBrush(Mix(background, Colors.White, 0.07));
-        _activeBackground = new SolidColorBrush(Mix(background, Color.Parse("#89b4fa"), 0.28));
-        _titleBrush = new SolidColorBrush(foreground);
-        _contextBrush = new SolidColorBrush(Mix(foreground, background, 0.45));
-        _grip.Foreground = _contextBrush;
-        _title.Foreground = _titleBrush;
-        _context.Foreground = _contextBrush;
-        Background = _active ? _activeBackground : _idleBackground;
+        UiPalette p = UiPalette.Current;
+        Background = UiPalette.Brush(p.Hover);
+        IBrush dim = UiPalette.Brush(p.Dim);
+        _grip.Foreground = UiPalette.Brush(UiPalette.Mix(p.Dim, p.Hover, 0.45));
+        _title.Foreground = UiPalette.Brush(p.Foreground);
+        _context.Foreground = dim;
+        _voice.Foreground = UiPalette.Brush(p.Error);
+        _resumeIcon.Foreground = dim;
+        _progress.Background = UiPalette.Brush(p.Accent);
+        if (_resumedChip.IsVisible)
+        {
+            _resumedChip.Set(string.Empty, "\u21bb resumed", string.Empty, p.Ok);
+        }
     }
 
     public string TitleText => _title.Text ?? string.Empty;
 
     public string ContextText => _context.Text ?? string.Empty;
 
-    /// <summary>Full single-line text, as shown.</summary>
-    public string DisplayText => $"{VoiceText}{StatusText}{TitleText}{ContextText}";
+    /// <summary>Full single-line text, as shown (selftests).</summary>
+    public string DisplayText => $"{VoiceText}{TitleText}{ContextText}{(StatusText.Length > 0 ? "   " + StatusText : string.Empty)}";
 
-    /// <summary>Program status (OSC 7501) shown before the title, empty when none.</summary>
-    public string StatusText => _status.Text ?? string.Empty;
+    /// <summary>Program status (OSC 7501) shown in the chip, empty when none.</summary>
+    public string StatusText => _statusChip.IsVisible ? _statusChip.Text : string.Empty;
 
     /// <summary>Level of the shown program status.</summary>
     public StatusLevel StatusLevel { get; private set; }
 
+    /// <summary>True while the ⟲ marker shows (the pane's program resumes after a restart).</summary>
+    public bool ShowsResumable => _resumeIcon.IsVisible;
+
+    /// <summary>True while the "↻ resumed" chip shows.</summary>
+    public bool ShowsResumed => _resumedChip.IsVisible;
+
     /// <summary>
-    /// Shows a pane's program status (OSC 7501) before the title, colored by
-    /// level, with every record in the tooltip.
+    /// Shows a pane's program status (OSC 7501) as a chip on the right, with
+    /// a progress line while working, and every record in the tooltip.
     /// </summary>
     public void SetStatus(StatusSummary summary)
     {
         StatusLevel = summary.Level;
-        _status.Text = summary.Level == StatusLevel.None ? string.Empty : summary.Text + "   ";
-        _status.Foreground = new SolidColorBrush(summary.Color);
-        ToolTip.SetTip(this, summary.Level == StatusLevel.None
-            ? DefaultTip
-            : $"{summary.Tooltip}\n\n{DefaultTip}");
+        if (summary.IsNotable)
+        {
+            _statusChip.Set(summary.Glyph, summary.Label, summary.Detail, summary.Color);
+            ToolTip.SetTip(_statusChip, summary.Tooltip);
+        }
+        else
+        {
+            _statusChip.Clear();
+        }
+
+        _progressValue = summary.Progress;
+        LayoutProgress();
+        ToolTip.SetTip(this, summary.Level == StatusLevel.None ? DefaultTip : $"{summary.Tooltip}\n\n{DefaultTip}");
+    }
+
+    private void LayoutProgress()
+    {
+        _progress.IsVisible = _progressValue is not null;
+        if (_progressValue is byte value)
+        {
+            _progress.Width = Math.Max(0, Bounds.Width - Padding.Left - Padding.Right + 16) * value / 100.0;
+            _progress.Margin = new Thickness(-8, 0, 0, 0);
+        }
+    }
+
+    /// <summary>Shows ⟲ when the pane's program will be resumed after a restart; the tooltip names it.</summary>
+    public void SetResumable(string? command)
+    {
+        _resumeIcon.IsVisible = command is not null;
+        ToolTip.SetTip(_resumeIcon, command is null ? null : $"Resumes after a restart:\n{command}");
+    }
+
+    /// <summary>Shows "↻ resumed" for a few seconds after the program came back.</summary>
+    public void ShowResumed()
+    {
+        _resumedTimer?.Stop();
+        _resumedChip.Opacity = 1;
+        _resumedChip.Set(string.Empty, "\u21bb resumed", string.Empty, UiPalette.Current.Ok);
+        DateTime started = DateTime.UtcNow;
+        _resumedTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _resumedTimer.Tick += (_, _) =>
+        {
+            TimeSpan age = DateTime.UtcNow - started;
+            if (age >= ResumedChipTime)
+            {
+                _resumedTimer?.Stop();
+                _resumedChip.Clear();
+            }
+            else if (age >= ResumedChipTime - TimeSpan.FromSeconds(1.5))
+            {
+                _resumedChip.Opacity = 0; // fades via the opacity transition
+            }
+        };
+        _resumedTimer.Start();
     }
 
     /// <summary>Voice input indicator, empty when not listening.</summary>
@@ -126,7 +226,7 @@ public sealed class PaneHeader : Border
 
     /// <summary>
     /// Shows the voice input indicator before the title (null hides it):
-    /// a red mic plus state, e.g. "listening" or the phrase being heard.
+    /// a mic plus state, e.g. "listening" or the phrase being heard.
     /// </summary>
     public void SetVoice(string? text)
     {
@@ -141,11 +241,10 @@ public sealed class PaneHeader : Border
         _context.Text = string.IsNullOrEmpty(context) ? string.Empty : "   " + context;
     }
 
-    public void SetActive(bool active)
-    {
-        _active = active;
-        Background = active ? _activeBackground : _idleBackground;
-    }
+    /// <summary>Whether this is the focused pane of several (the card ring shows it).</summary>
+    public void SetActive(bool active) => _active = active;
+
+    public bool IsActive => _active;
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -250,9 +349,4 @@ public sealed class PaneHeader : Border
         Opacity = 1;
         Cursor = new Cursor(StandardCursorType.Hand);
     }
-
-    private static Color Mix(Color a, Color b, double t) => Color.FromRgb(
-        (byte)(a.R + ((b.R - a.R) * t)),
-        (byte)(a.G + ((b.G - a.G) * t)),
-        (byte)(a.B + ((b.B - a.B) * t)));
 }

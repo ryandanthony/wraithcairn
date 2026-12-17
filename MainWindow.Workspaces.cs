@@ -212,7 +212,7 @@ public sealed partial class MainWindow
         catch (Exception ex)
         {
             Console.Error.WriteLine($"workspace load failed ({path}): {ex.Message}");
-            _status.Text = $"couldn't read {path}: {ex.Message}";
+            _status.ShowMessage($"couldn't read {path}: {ex.Message}");
         }
 
         if (ws.Layouts.Count == 0)
@@ -733,6 +733,14 @@ public sealed partial class MainWindow
             menu.Open(anchor);
         };
         _tabStrip.ContextMenuFor = BuildWorkspaceTabMenu;
+        _tabStrip.LayoutClicked += i => WithLayout(i, SwitchToLayout);
+        _tabStrip.LayoutRenameRequested += i => WithLayout(i, layout =>
+        {
+            SwitchToLayout(layout);
+            _ = RenameActiveLayoutAsync();
+        });
+        _tabStrip.LayoutContextMenuFor = BuildLayoutMenu;
+        _tabStrip.MenuRequested += ShowMenuPanel;
         ApplyTabPosition(Config.ResolvedTabPosition);
     }
 
@@ -744,13 +752,50 @@ public sealed partial class MainWindow
         }
     }
 
+    private void WithLayout(int index, Action<Tab> action)
+    {
+        if (index >= 0 && index < Layouts.Count)
+        {
+            action(Layouts[index]);
+        }
+    }
+
+    /// <summary>Workspaces, and the layouts of the shown one, with their status badges.</summary>
     private void RefreshTabStrip()
     {
-        (Color background, Color foreground) = HeaderColors(s_paintedTheme ?? Config.ResolvedTheme);
-        _tabStrip.SetColors(background, foreground);
         _tabStrip.SetTabs(
             _workspaces.Select(ws => (ws.Name, ws.Path, WorkspaceStatus(ws))).ToList(),
             _activeWorkspace is { } active ? _workspaces.IndexOf(active) : -1);
+        _tabStrip.SetLayouts(
+            Layouts.Select(l => (l.Name, LayoutStatus(l))).ToList(),
+            CurrentLayout is { } shown ? Layouts.IndexOf(shown) : -1);
+    }
+
+    /// <summary>Right-click menu of a layout in the strip.</summary>
+    private ContextMenu BuildLayoutMenu(int index)
+    {
+        ContextMenu menu = new();
+
+        MenuItem Item(string header, Action<Tab> action)
+        {
+            MenuItem item = new() { Header = header };
+            item.Click += (_, _) => WithLayout(index, action);
+            return item;
+        }
+
+        menu.Items.Add(Item("Rename Layout\u2026", layout =>
+        {
+            SwitchToLayout(layout);
+            _ = RenameActiveLayoutAsync();
+        }));
+        menu.Items.Add(Item("Save Layout As\u2026", layout =>
+        {
+            SwitchToLayout(layout);
+            _ = SaveActiveLayoutAsAsync();
+        }));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Close Layout", CloseTab));
+        return menu;
     }
 
     private void ApplyTabPosition(TabStripPosition position)
@@ -763,6 +808,7 @@ public sealed partial class MainWindow
             _ => Dock.Left,
         });
         _tabStrip.SetPosition(position);
+        _status.ShowMenuButton = position == TabStripPosition.Hidden;
     }
 
     /// <summary>Moves the strip in every window, optionally saving "tabPosition" to config.json.</summary>
@@ -803,65 +849,6 @@ public sealed partial class MainWindow
     }
 
     // ----- Workspaces menu ------------------------------------------------------
-
-    /// <summary>
-    /// Workspaces menu, rebuilt each time it opens:
-    ///   [switch]  one entry per workspace tab
-    ///   Next / Previous
-    ///   New Workspace / Open Workspace File / Open Recent
-    ///   Rename Tab / Close Tab
-    /// </summary>
-    private void RebuildWorkspacesMenu(MenuItem menu)
-    {
-        menu.Items.Clear();
-        for (int i = 0; i < _workspaces.Count; i++)
-        {
-            Workspace ws = _workspaces[i];
-            MenuItem item = new()
-            {
-                Header = ws.Name,
-                ToggleType = MenuItemToggleType.Radio,
-                IsChecked = ReferenceEquals(ws, _activeWorkspace),
-            };
-            ToolTip.SetTip(item, ws.Path);
-            item.Click += (_, _) => ActivateWorkspace(ws);
-            menu.Items.Add(item);
-        }
-
-        menu.Items.Add(new Separator());
-        MenuItem next = new() { Header = "Next Workspace", InputGesture = new KeyGesture(Key.Tab, KeyModifiers.Control), IsEnabled = _workspaces.Count > 1 };
-        next.Click += (_, _) => CycleWorkspace(1);
-        MenuItem prev = new() { Header = "Previous Workspace", InputGesture = new KeyGesture(Key.Tab, KeyModifiers.Control | KeyModifiers.Shift), IsEnabled = _workspaces.Count > 1 };
-        prev.Click += (_, _) => CycleWorkspace(-1);
-        menu.Items.Add(next);
-        menu.Items.Add(prev);
-        menu.Items.Add(new Separator());
-
-        foreach (MenuItem item in WorkspaceFileItems())
-        {
-            menu.Items.Add(item);
-        }
-
-        menu.Items.Add(new Separator());
-        MenuItem rename = new() { Header = "Rename Tab\u2026", IsEnabled = _activeWorkspace is not null };
-        rename.Click += (_, _) =>
-        {
-            if (_activeWorkspace is { } ws)
-            {
-                _ = RenameWorkspaceAsync(ws);
-            }
-        };
-        MenuItem close = new() { Header = "Close Tab", IsEnabled = _activeWorkspace is not null };
-        close.Click += (_, _) =>
-        {
-            if (_activeWorkspace is { } ws)
-            {
-                CloseWorkspace(ws);
-            }
-        };
-        menu.Items.Add(rename);
-        menu.Items.Add(close);
-    }
 
     /// <summary>New Workspace..., Open Workspace File..., Open Recent (menu and "+").</summary>
     private List<MenuItem> WorkspaceFileItems()
@@ -913,7 +900,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            _status.Text = $"couldn't create workspace: {ex.Message}";
+            _status.ShowMessage($"couldn't create workspace: {ex.Message}");
         }
 
         ActiveTab()?.Active?.Focus();
@@ -948,7 +935,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            _status.Text = $"couldn't open workspace: {ex.Message}";
+            _status.ShowMessage($"couldn't open workspace: {ex.Message}");
         }
 
         ActiveTab()?.Active?.Focus();

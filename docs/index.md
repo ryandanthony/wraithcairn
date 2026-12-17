@@ -21,8 +21,8 @@ NuGet packages, which wrap Ghostty's native `libghostty-vt` VT engine.
 ## Layouts, not tabs
 
 Instead of tabs, a window holds named **layouts** — each a set of split
-panes — and shows one at a time. Switch between them from the **Layouts**
-menu, with `Alt+1..9`, or with `Ctrl+PgUp` / `Ctrl+PgDn`. A layout you
+panes — and shows one at a time. Switch between them in the
+strip (layouts are listed under the workspace), with `Alt+1..9`, or with `Ctrl+PgUp` / `Ctrl+PgDn`. A layout you
 switch away from keeps running in the background, so a long build or dev
 server in one layout keeps going while you work in another.
 
@@ -30,7 +30,7 @@ server in one layout keeps going while you work in another.
 
 Each pane can start in its own folder and run its own program with its own
 arguments — a shell, a dev server, a REPL, anything. This is configured per
-pane (**Pane > Configure Pane**, `Ctrl+Shift+P`, or right-click) and stored
+pane (**☰ > Pane > Configure Pane**, `Ctrl+Shift+P`, or right-click) and stored
 alongside the pane in the layout file, so it survives restarts and
 `Ctrl+Shift+R` restarts.
 

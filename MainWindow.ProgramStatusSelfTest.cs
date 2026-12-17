@@ -60,6 +60,11 @@ public sealed partial class MainWindow
                 && !info.Header.StatusText.Contains('\u202E');
             bool kindShown = info.Header.StatusText.Contains("needs approval", StringComparison.Ordinal);
             Console.WriteLine($"SELFTEST status_blocked={blocked && kindShown} bidi_escaped={escaped}");
+
+            // Soft look: the card's ring turns warn, the status bar counts it.
+            bool ringWarn = info.Frame.Ring == PaneRing.Warn;
+            bool countedBlocked = _status.CountsText.Contains("1 needs you", StringComparison.Ordinal);
+            Console.WriteLine($"SELFTEST ui_ring_warn={ringWarn} ui_count_blocked={countedBlocked} counts=\"{_status.CountsText}\"");
             await WaitFor(() => info.Status.Level == StatusLevel.None, 60);
 
             // A control character in msg discards the whole report.
@@ -88,11 +93,44 @@ public sealed partial class MainWindow
                 await Task.Delay(300);
                 bool tabCleared = index >= 0 && _tabStrip.Badges.ElementAtOrDefault(index) is { IsNotable: false };
                 Console.WriteLine($"SELFTEST status_rollup layout_menu={menuBadge} workspace_tab={tabBadge} shown_clears={tabCleared}");
+
+                // Nested layouts in the strip carry the badge of the hidden one.
+                SwitchToLayout(other);
+                await Task.Delay(300);
+                int doneIndex = Layouts.IndexOf(layout);
+                bool nested = _tabStrip.LayoutControls.Count == Layouts.Count
+                    && _tabStrip.LayoutBadges.ElementAtOrDefault(doneIndex) is { Level: StatusLevel.Done };
+
+                // Ctrl+Shift+J from the other layout brings the done pane back.
+                JumpToNextAttention();
+                await Task.Delay(300);
+                bool jumped = ReferenceEquals(CurrentLayout, layout) && ReferenceEquals(ActiveTab()?.Active, pane);
+
+                // The attention list (status bar click) lists it; Enter jumps there.
+                SwitchToLayout(other);
+                await Task.Delay(300);
+                ShowAttentionList(_status);
+                await Task.Delay(200);
+                bool listed = _attention.IsOpen && _attention.Entries.Any(e => ReferenceEquals(e.Target, pane) && e.Level == StatusLevel.Done);
+                _attention.ChooseSelected();
+                await Task.Delay(300);
+                bool listJumped = !_attention.IsOpen && ReferenceEquals(CurrentLayout, layout);
+                Console.WriteLine($"SELFTEST ui_nested_layouts={nested} ui_jump={jumped} ui_attention_list={listed && listJumped}");
             }
             else
             {
                 Console.WriteLine("SELFTEST status_rollup=skipped (one layout)");
             }
+
+            // Header chip and status bar count for done; the ☰ panel shows every group.
+            bool chip = info.Header.StatusText.Contains("All done", StringComparison.Ordinal);
+            bool countedDone = _status.CountsText.Contains("1 done", StringComparison.Ordinal);
+            bool context = _status.ContextText.Contains(layout.Name, StringComparison.Ordinal);
+            ShowMenuPanel(MenuAnchor);
+            await Task.Delay(200);
+            bool panel = _menuPanel.IsOpen && _menuPanel.Rows.Count == _menuGroups.Count && _menuPanel.Rows.Values.All(r => r.Count > 0);
+            _menuPanel.Close();
+            Console.WriteLine($"SELFTEST ui_chip={chip} ui_count_done={countedDone} ui_context={context} ui_menu_panel={panel && !_menuPanel.IsOpen}");
 
             // A key in the pane acknowledges done.
             pane.Focus();
@@ -107,6 +145,15 @@ public sealed partial class MainWindow
             pane.SendInput("\u0015"); // drop the typed 'a'
             bool acked = await WaitFor(() => info.Status.Level == StatusLevel.None, 20);
             Console.WriteLine($"SELFTEST status_ack_on_key={acked}");
+
+            // Clear Status (pane menu) hides even a working record; all quiet after.
+            pane.SendInput($"{Osc7501Printf($"state=working:app=selftest:msg={B64("Long job")}")}; sleep 1 # st-{Guid.NewGuid():N}\n");
+            bool workingAgain = await WaitFor(() => info.Status.Level == StatusLevel.Working);
+            ClearProgramStatus(pane);
+            bool cleared = info.Status.Level == StatusLevel.None
+                && _status.CountsText.Contains("all quiet", StringComparison.Ordinal);
+            await WaitFor(() => info.PromptSeen, 60);
+            Console.WriteLine($"SELFTEST ui_clear_status={workingAgain && cleared}");
 
             // Feature detection reply (the program reads it from its tty).
             string reply = Path.Combine(Path.GetTempPath(), $"wraithcairn-7501-{Guid.NewGuid():N}");

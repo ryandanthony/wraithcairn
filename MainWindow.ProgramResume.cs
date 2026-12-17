@@ -28,6 +28,9 @@ namespace Wraithcairn;
 public partial class MainWindow
 {
     private readonly Dictionary<TerminalControl, string> _resumeTokens = [];
+
+    /// <summary>Programs the user said not to resume ("Don't Resume"), by pane: their reports are ignored.</summary>
+    private readonly Dictionary<TerminalControl, HashSet<int>> _resumeOptOut = [];
     private readonly Dictionary<TerminalControl, Dictionary<int, long>> _resumeLastTime = [];
     private DispatcherTimer? _resumeWatch;
 
@@ -115,6 +118,11 @@ public partial class MainWindow
 
                 break;
 
+            case ProgramResume.Outcome.Accepted when result.Report is { } accepted
+                && _resumeOptOut.TryGetValue(terminal, out HashSet<int>? optedOut) && optedOut.Contains(accepted.Pid):
+                lastTimes[accepted.Pid] = accepted.Time;
+                return;
+
             case ProgramResume.Outcome.Accepted when result.Report is { } accepted:
                 lastTimes[accepted.Pid] = accepted.Time;
                 changed = list.RemoveAll(r => r.Pid == accepted.Pid) > 0;
@@ -176,7 +184,7 @@ public partial class MainWindow
             records[node.Id] = list;
         }
 
-        ResumeStore.Save(tab.Workspace.Path, records);
+        SaveResume(tab.Workspace);
         EnsureResumeWatch();
     }
 
@@ -268,7 +276,7 @@ public partial class MainWindow
 
             if (changed)
             {
-                ResumeStore.Save(ws.Path, records);
+                SaveResume(ws);
             }
         }
 
@@ -302,7 +310,7 @@ public partial class MainWindow
                     records.Remove(node.Id);
                 }
 
-                ResumeStore.Save(tab.Workspace.Path, records);
+                SaveResume(tab.Workspace);
             }
         }
     }
@@ -312,6 +320,11 @@ public partial class MainWindow
     {
         _resumeTokens.Remove(terminal);
         _resumeLastTime.Remove(terminal);
+        _resumeOptOut.Remove(terminal);
+        if (_resumeAsks.Remove(terminal))
+        {
+            UpdateResumeBand();
+        }
         if (_shuttingDown || FindTab(terminal) is not { } tab || !tab.Nodes.TryGetValue(terminal, out TerminalPaneNode? node))
         {
             return;
@@ -320,7 +333,7 @@ public partial class MainWindow
         Dictionary<string, List<ResumeRecord>> records = ResumeRecordsOf(tab.Workspace);
         if (records.Remove(node.Id))
         {
-            ResumeStore.Save(tab.Workspace.Path, records);
+            SaveResume(tab.Workspace);
         }
     }
 
@@ -366,7 +379,7 @@ public partial class MainWindow
             ResumeRecordsOf(ws).Remove(paneId);
         }
 
-        ResumeStore.Save(ws.Path, ResumeRecordsOf(ws));
+        SaveResume(ws);
         return chosen;
     }
 
@@ -415,8 +428,12 @@ public partial class MainWindow
         }
 
         record.OwnerGoneAt = null;
-        ResumeStore.Save(ws.Path, ResumeRecordsOf(ws));
+        SaveResume(ws);
         EnsureResumeWatch();
+        if (_panes.TryGetValue(terminal, out PaneInfo? info))
+        {
+            info.Header.ShowResumed();
+        }
     }
 
     /// <summary>Types the resume line into a fresh shell, or returns false for an unsupported shell.</summary>
@@ -440,70 +457,108 @@ public partial class MainWindow
 
     // ----- ask mode ----------------------------------------------------------------------
 
-    /// <summary>"Resume nvim -S …?" bar at the top of a pane, with Resume / Skip.</summary>
+    /// <summary>A restored pane asking "Resume …?" (resumePrograms "ask").</summary>
+    private sealed record ResumeAsk(Workspace Workspace, string PaneId, ResumeRecord Record, Control Bar);
+
+    private readonly Dictionary<TerminalControl, ResumeAsk> _resumeAsks = [];
+    private Border? _resumeBand;
+
+    /// <summary>
+    /// "⟲ Resume `nvim -S …` in ~/code   [Resume] [Skip]" inset under the
+    /// pane header (prototype: <c>.ask</c>). With two or more asking, a band
+    /// above the panes offers Resume all / Skip all.
+    /// </summary>
     private void ShowResumeBar(TerminalControl terminal, Workspace ws, string paneId, ResumeRecord record)
     {
-        if (!_panes.TryGetValue(terminal, out PaneInfo? info) || info.Frame.Child is not DockPanel body)
+        if (!_panes.TryGetValue(terminal, out PaneInfo? info) || info.Frame.Body is not DockPanel body)
         {
             return;
         }
 
+        UiPalette p = UiPalette.Current;
         string command = ProgramResume.Display(record.Argv);
-        TextBlock text = new()
+
+        TextBlock icon = Chrome.Text("\u27f2", size: 14);
+        icon.Foreground = UiPalette.Brush(p.Accent);
+        TextBlock label = Chrome.Text("Resume");
+        label.Foreground = UiPalette.Brush(p.Foreground);
+        TextBlock code = Chrome.Text(ProgramStatusText.Shorten(command, 120), size: 11.5);
+        code.FontFamily = terminal.FontFamily;
+        code.Foreground = UiPalette.Brush(p.Foreground);
+        Border codeBox = new()
         {
-            Text = $"Resume {ProgramStatusText.Shorten(command, 120)}" + (record.Cwd is { } cwd ? $"   in {TildePath(cwd)}" : string.Empty),
+            Child = code,
+            Background = UiPalette.Brush(p.Hover),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(7, 2),
             VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = Brushes.White,
-            FontSize = 12,
+            MinWidth = 40,
         };
-        ToolTip.SetTip(text, command);
-        Button resume = new() { Content = "Resume", Padding = new Thickness(10, 2), Margin = new Thickness(6, 0, 0, 0) };
-        Button skip = new() { Content = "Skip", Padding = new Thickness(10, 2), Margin = new Thickness(6, 0, 0, 0) };
-        DockPanel bar = new() { Background = new SolidColorBrush(Color.Parse("#45475a")), Margin = new Thickness(0) };
-        DockPanel.SetDock(skip, Dock.Right);
-        DockPanel.SetDock(resume, Dock.Right);
-        bar.Children.Add(skip);
-        bar.Children.Add(resume);
-        bar.Children.Add(text);
-        Border frame = new() { Child = bar, Padding = new Thickness(8, 3) };
+        ToolTip.SetTip(codeBox, command);
+        TextBlock where = Chrome.Text(record.Cwd is { } cwd ? $"in {TildePath(cwd)}" : string.Empty);
+        where.Foreground = UiPalette.Brush(p.Dim);
+
+        PillButton resume = new("Resume", primary: true) { Margin = new Thickness(8, 0, 0, 0) };
+        PillButton skip = new("Skip") { Margin = new Thickness(6, 0, 0, 0) };
+
+        // Text shrinks (ellipsis) before the buttons do.
+        StackPanel left = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+        left.Children.Add(icon);
+        left.Children.Add(label);
+        left.Children.Add(codeBox);
+        left.Children.Add(where);
+        StackPanel buttons = new() { Orientation = Orientation.Horizontal };
+        buttons.Children.Add(resume);
+        buttons.Children.Add(skip);
+        DockPanel row = new();
+        DockPanel.SetDock(buttons, Dock.Right);
+        row.Children.Add(buttons);
+        row.Children.Add(left);
+
+        Border frame = new()
+        {
+            Child = row,
+            Background = UiPalette.Brush(p.Soft(p.Accent)),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 5),
+            Margin = new Thickness(6, 6, 6, 0),
+            ClipToBounds = true,
+        };
         DockPanel.SetDock(frame, Dock.Top);
         body.Children.Insert(Math.Min(1, body.Children.Count), frame);
         info.ResumeBar = frame;
+        _resumeAsks[terminal] = new ResumeAsk(ws, paneId, record, frame);
 
-        void Close()
+        resume.Click += (_, _) => _ = AnswerResumeAsync(terminal, resume: true);
+        skip.Click += (_, _) => _ = AnswerResumeAsync(terminal, resume: false);
+        UpdateResumeBand();
+        UpdateStatusCounts();
+    }
+
+    /// <summary>Resume or Skip for one asking pane (its bar, or the band for all of them).</summary>
+    private async Task AnswerResumeAsync(TerminalControl terminal, bool resume, bool focus = true)
+    {
+        if (!_resumeAsks.Remove(terminal, out ResumeAsk? ask))
         {
-            body.Children.Remove(frame);
+            return;
+        }
+
+        if (_panes.TryGetValue(terminal, out PaneInfo? info))
+        {
+            (info.Frame.Body as DockPanel)?.Children.Remove(ask.Bar);
             info.ResumeBar = null;
+        }
+
+        UpdateResumeBand();
+        UpdateStatusCounts();
+        if (focus)
+        {
             terminal.Focus();
         }
 
-        resume.Click += async (_, _) =>
+        (Workspace ws, string paneId, ResumeRecord record, _) = ask;
+        if (!resume)
         {
-            Close();
-            if (record.FirstProcess)
-            {
-                // Was the pane's first process: start it as that again.
-                StopQuietly(terminal);
-                Workspace? previous = _loadingWorkspace;
-                _loadingWorkspace = ws;
-                try
-                {
-                    await StartSessionAsync(terminal, record.Cwd, preserveScrollback: true, startup: null, resume: record);
-                }
-                finally
-                {
-                    _loadingWorkspace = previous;
-                }
-            }
-            else if (TypeResumeLine(terminal, record))
-            {
-                MarkResumeStarted(terminal, record);
-            }
-        };
-        skip.Click += (_, _) =>
-        {
-            Close();
             if (ResumeRecordsOf(ws).TryGetValue(paneId, out List<ResumeRecord>? list) && list.Remove(record))
             {
                 if (list.Count == 0)
@@ -511,10 +566,148 @@ public partial class MainWindow
                     ResumeRecordsOf(ws).Remove(paneId);
                 }
 
-                ResumeStore.Save(ws.Path, ResumeRecordsOf(ws));
+                SaveResume(ws);
             }
-        };
+
+            return;
+        }
+
+        if (record.FirstProcess)
+        {
+            // Was the pane's first process: start it as that again.
+            StopQuietly(terminal);
+            Workspace? previous = _loadingWorkspace;
+            _loadingWorkspace = ws;
+            try
+            {
+                await StartSessionAsync(terminal, record.Cwd, preserveScrollback: true, startup: null, resume: record);
+            }
+            finally
+            {
+                _loadingWorkspace = previous;
+            }
+        }
+        else if (TypeResumeLine(terminal, record))
+        {
+            MarkResumeStarted(terminal, record);
+        }
     }
+
+    /// <summary>Resume all / Skip all (the band, Workspace menu).</summary>
+    private async Task AnswerAllResumesAsync(bool resume)
+    {
+        TerminalControl? focused = ActiveTab()?.Active;
+        foreach (TerminalControl terminal in _resumeAsks.Keys.ToArray())
+        {
+            await AnswerResumeAsync(terminal, resume, focus: false);
+        }
+
+        focused?.Focus();
+    }
+
+    /// <summary>The "N programs were running when wraithcairn closed" band, while 2+ panes ask.</summary>
+    private void UpdateResumeBand()
+    {
+        int count = _resumeAsks.Count;
+        if (count < 2)
+        {
+            if (_resumeBand is not null)
+            {
+                _resumeBand.IsVisible = false;
+            }
+
+            return;
+        }
+
+        UiPalette p = UiPalette.Current;
+        if (_resumeBand is null)
+        {
+            _resumeBand = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 6),
+                Margin = new Thickness(10, 6, 10, 4),
+            };
+            DockPanel.SetDock(_resumeBand, Dock.Top);
+            _root.Children.Insert(_root.Children.IndexOf(_layoutHost), _resumeBand);
+        }
+
+        TextBlock icon = Chrome.Text("\u27f2", size: 15);
+        icon.Foreground = UiPalette.Brush(p.Accent);
+        TextBlock text = Chrome.Text();
+        text.Foreground = UiPalette.Brush(p.Foreground);
+        text.Inlines!.Add(new Avalonia.Controls.Documents.Run($"{count} programs") { FontWeight = FontWeight.SemiBold });
+        text.Inlines.Add(new Avalonia.Controls.Documents.Run(" were running when wraithcairn closed"));
+        PillButton all = new("Resume all", primary: true) { Margin = new Thickness(10, 0, 0, 0) };
+        PillButton none = new("Skip all") { Margin = new Thickness(6, 0, 0, 0) };
+        all.Click += (_, _) => _ = AnswerAllResumesAsync(resume: true);
+        none.Click += (_, _) => _ = AnswerAllResumesAsync(resume: false);
+
+        StackPanel buttons = new() { Orientation = Orientation.Horizontal };
+        buttons.Children.Add(all);
+        buttons.Children.Add(none);
+        StackPanel left = new() { Orientation = Orientation.Horizontal, Spacing = 10 };
+        left.Children.Add(icon);
+        left.Children.Add(text);
+        DockPanel row = new();
+        DockPanel.SetDock(buttons, Dock.Right);
+        row.Children.Add(buttons);
+        row.Children.Add(left);
+
+        _resumeBand.Child = row;
+        _resumeBand.Background = UiPalette.Brush(p.Soft(p.Accent));
+        _resumeBand.IsVisible = true;
+    }
+
+    /// <summary>Saves a workspace's records and refreshes the ⟲ icons.</summary>
+    private void SaveResume(Workspace ws)
+    {
+        ResumeStore.Save(ws.Path, ResumeRecordsOf(ws));
+        RefreshResumeIcons();
+    }
+
+    /// <summary>⟲ in each pane header whose program would come back after a restart.</summary>
+    private void RefreshResumeIcons()
+    {
+        foreach (Tab layout in AllLayouts)
+        {
+            Dictionary<string, List<ResumeRecord>>? records = layout.Workspace.Resume;
+            foreach ((TerminalControl terminal, TerminalPaneNode node) in layout.Nodes)
+            {
+                if (!_panes.TryGetValue(terminal, out PaneInfo? info))
+                {
+                    continue;
+                }
+
+                ResumeRecord? record = records is not null && records.TryGetValue(node.Id, out List<ResumeRecord>? list)
+                    ? list.Where(r => !r.HasAncestorRecord).MaxBy(r => r.Time) ?? list.MaxBy(r => r.Time)
+                    : null;
+                info.Header.SetResumable(record is null || _resumeAsks.ContainsKey(terminal) ? null : ProgramResume.Display(record.Argv));
+            }
+        }
+    }
+
+    /// <summary>Pane menu "Don't Resume This Program": drops its records and ignores the program's next reports.</summary>
+    private void DontResume(TerminalControl terminal)
+    {
+        if (FindTab(terminal) is not { } tab || !tab.Nodes.TryGetValue(terminal, out TerminalPaneNode? node)
+            || !ResumeRecordsOf(tab.Workspace).Remove(node.Id, out List<ResumeRecord>? list))
+        {
+            return;
+        }
+
+        if (!_resumeOptOut.TryGetValue(terminal, out HashSet<int>? pids))
+        {
+            _resumeOptOut[terminal] = pids = [];
+        }
+
+        pids.UnionWith(list.Select(r => r.Pid).Where(pid => pid > 0));
+        SaveResume(tab.Workspace);
+    }
+
+    /// <summary>Whether the pane's program would be resumed after a restart (Pane menu).</summary>
+    private bool IsResumable(TerminalControl terminal) =>
+        _panes.TryGetValue(terminal, out PaneInfo? info) && info.Header.ShowsResumable;
 }
 
 /// <summary>

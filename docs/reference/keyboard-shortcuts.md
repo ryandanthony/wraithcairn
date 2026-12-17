@@ -5,8 +5,10 @@ title: Keyboard Shortcuts
 
 # Keyboard Shortcuts
 
-Every shortcut below is also available from the menu bar (**Shell**,
-**Edit**, **Workspaces**, **Layouts**, **View**, **Pane**, **Help**).
+Every shortcut below is also in the **☰** menu at the top of the
+workspace strip (groups **Shell**, **Edit**, **View**, **Workspace**,
+**Pane**, **Help**). With the strip hidden (`"tabPosition": "hidden"`) the
+☰ button sits at the left of the status bar.
 
 | Shortcut | Action |
 |---|---|
@@ -28,6 +30,7 @@ Every shortcut below is also available from the menu bar (**Shell**,
 | `Ctrl+Shift+F` | Find (`Enter` next, `Shift+Enter` previous, `Esc` close) |
 | `Ctrl+Shift+K` | Clear scrollback |
 | `Ctrl+Shift+I` | Voice input on/off for the active pane (offline, see [Voice Input](/docs/guides/voice-input)) |
+| `Ctrl+Shift+J` | Jump to the next pane that needs you (blocked, then failed, then done; in any workspace or layout) |
 | `Ctrl+Tab` | Next workspace tab |
 | `Ctrl+Shift+Tab` | Previous workspace tab |
 | `Ctrl+PgUp` | Previous layout |
@@ -60,7 +63,11 @@ paste.
 | Double-click a workspace tab | Rename the tab |
 | Middle-click a workspace tab, or its `×` | Close the tab |
 | Right-click a workspace tab | Tab menu (rename, move, copy path, close) |
-| `+` in the tab strip | New workspace / open a workspace file |
+| `+ New workspace` in the strip | New workspace / open a workspace file |
+| Click a layout under the shown workspace | Show that layout (right-click: rename, save as, close) |
+| `☰` at the top of the strip | Menu with every command |
+| Click the counts in the status bar | List of panes with a status; `↑↓` select, `Enter` jump, `Esc` close |
+| Hover the right of the status bar | Engine, shell and workspace file |
 
 ## See Also
 

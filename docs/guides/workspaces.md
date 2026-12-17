@@ -14,16 +14,21 @@ looking at keep running in the background, exactly like hidden layouts.
 ```
 Window
 └── workspace tabs (the tab strip)      one per workspace file
-    └── layouts (Layouts menu, Alt+1..9) inside the shown workspace
+    └── layouts (listed under the workspace, Alt+1..9) inside the shown workspace
         └── panes
 ```
 
 ## The Tab Strip
 
 The strip sits on the left by default and is always shown, even with a
-single workspace. Move it with **View → Tab Position** (Left, Right, Top,
-Bottom, or Hidden) or the `tabPosition` setting in `config.json`; the change
-applies to every window straight away.
+single workspace. At the top is the **☰** button with every command; below
+it the workspaces, and under the shown workspace its layouts (when it has
+more than one), each with a badge when something in it reports a status.
+With the strip at the top or bottom, workspaces are tabs and the layouts
+are a row of chips under them. Move it with **☰ → View → Tab Position**
+(Left, Right, Top, Bottom, or Hidden) or the `tabPosition` setting in
+`config.json`; the change applies to every window straight away. While it
+is hidden, the ☰ button sits at the left of the status bar.
 
 | Mouse | Effect |
 |---|---|
@@ -32,10 +37,13 @@ applies to every window straight away.
 | Double-click a tab | Rename the tab |
 | Middle-click a tab, or its `×` | Close the tab |
 | Right-click a tab | Rename, Move, Copy File Path, Close |
-| `+` at the end of the strip | New workspace, open a workspace file, or open a recent one |
+| **+ New workspace** at the end of the strip | New workspace, open a workspace file, or open a recent one |
+| Click a layout under the workspace | Show that layout (hover shows its `Alt+N`; right-click: Rename, Save As, Close) |
 
 `Ctrl+Tab` / `Ctrl+Shift+Tab` switch to the next / previous workspace tab.
-The **Workspaces** menu lists the open tabs and has the same actions.
+**☰ → Workspace** has the same actions, plus **Switch Workspace** and
+**Switch Layout** lists and **Jump to Next That Needs You**
+(`Ctrl+Shift+J`).
 
 ## Adding Workspaces
 
