@@ -55,6 +55,13 @@ internal static partial class Program
             return;
         }
 
+        // OSC 7577 report vectors, headless (CI and quick checks).
+        if (args.Contains("--protocol-selftest"))
+        {
+            Environment.ExitCode = ProgramResumeSelfTest.Print() ? 0 : 1;
+            return;
+        }
+
         Updater.CleanupAfterUpdate();
 
         // `wraithcairn voice ...`: model download, devices, transcription. No display.
