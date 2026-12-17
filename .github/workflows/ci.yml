@@ -65,6 +65,14 @@ jobs:
           echo "$OUTPUT" | grep -q "SELFTEST voice_cancel=True"
           echo "$OUTPUT" | grep -q "SELFTEST shortcut_keys_not_leaked=True"
           echo "$OUTPUT" | grep -q "SELFTEST split_focus=True"
+          echo "$OUTPUT" | grep -q "SELFTEST workspace_tabs=True count=2 names_match=True"
+          echo "$OUTPUT" | grep -q "SELFTEST workspace_switch=True layouts_isolated=True background_alive=True"
+          echo "$OUTPUT" | grep -q "SELFTEST pane_id_collision=True"
+          echo "$OUTPUT" | grep -q "SELFTEST workspace_new=True tab_click_switch=True"
+          echo "$OUTPUT" | grep -q "SELFTEST workspace_reorder=True session_order=True"
+          echo "$OUTPUT" | grep -q "SELFTEST workspace_cycle=True"
+          echo "$OUTPUT" | grep -q "SELFTEST tab_positions=True"
+          echo "$OUTPUT" | grep -q "SELFTEST workspace_close=True keeps_file=True workspace_rename=True"
 
       # Voice input (Ctrl+Shift+I): pinned model download, offline
       # recognition, voiceModelsDir, and dictation into a pane (Linux runs
@@ -191,6 +199,15 @@ jobs:
           sleep 2
           DISPLAY_TEST=:99 scripts/test-live-theme.sh
 
+      # Workspace tabs with a real mouse: click a tab, drag one to reorder,
+      # Ctrl+Tab; checked through what the app writes to session.json.
+      - name: Workspace tabs (real mouse)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          Xvfb :98 -screen 0 1200x800x24 &
+          sleep 2
+          DISPLAY_TEST=:98 scripts/test-workspace-tabs.sh
+
       - name: Selftest (headless, run 2 - restore)
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -198,6 +215,7 @@ jobs:
           echo "$OUTPUT"
           echo "$OUTPUT" | grep -q "SELFTEST phase=restored"
           echo "$OUTPUT" | grep -q "SELFTEST zoom_roundtrip=True"
+          echo "$OUTPUT" | grep -q "SELFTEST workspace_roundtrip=True"
           echo "$OUTPUT" | grep -q "SELFTEST header_drag_swap=True order_restored=True"
 
       # Same keyboard checks without XKB, as under the native Wayland

@@ -27,9 +27,10 @@ all).
 | `fontSize` | number | `11` (or from Ghostty) | Terminal font size. |
 | `theme` | string or `null` | from Ghostty / built-in | A Ghostty theme name, e.g. `"GitHub Dark Dimmed"`. Set from **View → Themes…** or `--set-theme`; applied live. `null` = use Ghostty's. See [Themes](/docs/guides/themes). |
 | `copyOnSelect` | boolean | `false` (or from Ghostty) | Copy a selection to the clipboard automatically. |
-| `restoreLayout` | boolean | `true` | Restore the saved workspace on launch. `false` always starts fresh. |
+| `restoreLayout` | boolean | `true` | Restore the open workspace tabs and their layouts on launch. `false` always starts fresh. |
 | `restoreScrollback` | boolean | `false` | Also save/replay each pane's scrollback (see below). |
 | `useGhosttyConfig` | boolean | `true` | Read `~/.config/ghostty/config` as a base layer at all. |
+| `tabPosition` | string | `"left"` | Where the [workspace tab strip](/docs/guides/workspaces) sits: `"left"`, `"right"`, `"top"`, `"bottom"` or `"hidden"`. Set from **View → Tab Position**; applied live. |
 | `showSplash` | boolean | `true` | Show a splash window at startup while the saved layout loads (status line plus a progress bar as panes start). |
 | `shell` | string or `null` | `$SHELL` | Explicit shell to launch, e.g. `"/usr/bin/fish"`. `null` uses `$SHELL`. |
 | `voiceModelsDir` | string or `null` | `models` next to `config.json` | Where [voice input](/docs/guides/voice-input) keeps its speech model. Relative paths are relative to the config folder; `~` and environment variables expand. |

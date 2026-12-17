@@ -6,8 +6,9 @@ A cross-platform split-pane terminal built with Avalonia on top of the
 [RoyalTerminal](https://www.nuget.org/packages/RoyalApps.RoyalTerminal.Avalonia)
 NuGet packages, which wrap Ghostty's native `libghostty-vt` VT engine.
 
-Instead of tabs, a window holds named **layouts** (a set of split panes) and
-shows one at a time. Each pane can start in its own folder and run its own
+A window has one **tab per workspace file** (a strip on the left by default;
+top, bottom or right also work). Each workspace holds named **layouts** (a
+set of split panes) and shows one at a time. Each pane can start in its own folder and run its own
 program with arguments. Everything restores on the next launch.
 
 > [!NOTE]
@@ -65,6 +66,16 @@ Switch from the **Layouts** menu:
 
 Layouts you switch away from keep running in the background.
 `--workspace NAME` starts an instance bound to a named workspace file.
+
+## Workspace tabs
+
+Each open workspace file is a tab, labelled with its name. Add one with
+**Workspaces > New Workspace** (creates a file) or **Open Workspace File**,
+or the `+` at the end of the strip. Click to switch (`Ctrl+Tab` /
+`Ctrl+Shift+Tab`), drag to reorder, double-click to rename, middle-click
+to close. **View > Tab Position** (or `"tabPosition"` in `config.json`:
+`left`, `right`, `top`, `bottom`, `hidden`) moves the strip. The open tabs,
+their order and labels are kept in `session.json`.
 
 ## Per-pane startup
 
@@ -138,7 +149,8 @@ Under `~/.config/wraithcairn/` (Linux/macOS) or `%APPDATA%\wraithcairn\`
 
 | File | Contents |
 |---|---|
-| `workspace.json` | open windows, layouts, splits, ratios, per-pane cwd + startup |
+| `session.json` | open workspace tabs per window, their order, labels, window sizes |
+| `workspace.json` | the default workspace: layouts, splits, ratios, per-pane cwd + startup |
 | `layouts/NAME.json` | saved layouts |
 | `config.json` | app settings |
 | `themes/` | downloaded themes (Ghostty format, one file per theme) |
@@ -186,9 +198,10 @@ the pane menu.
 
 `--selftest` builds a layout, checks the Ghostty engine, GPU, search,
 splits, header bars, pane swap (including a synthetic header drag), layout
-switching and save/open, saves, and exits. A second run checks restore.
+switching and save/open, workspace tabs (open, click, drag-reorder, tab
+positions), saves, and exits. A second run checks restore.
 Output is `SELFTEST key=value` lines. CI runs it twice headless (see
-`.github/workflows/ci.yml`). It overwrites `workspace.json`, so locally use
+`.github/workflows/ci.yml`). It overwrites `workspace.json` and `session.json`, so locally use
 `scripts/selftest-isolated.sh [runs] [restore]`, which points
 `XDG_CONFIG_HOME` at a throwaway copy of your config.
 `WRAITHCAIRN_TRACE=1` prints shell-integration events.

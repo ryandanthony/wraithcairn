@@ -7,8 +7,8 @@ title: Command Line
 
 | Flag | Meaning |
 |---|---|
-| `--workspace NAME` / `-w NAME` | Start this instance bound to `layouts/NAME.json` instead of the default `workspace.json`. Layouts opened and saved by this instance go to that named workspace file. See [Layouts](/docs/guides/layouts#named-workspaces). |
-| `--selftest` | Headless self-test: builds a layout, checks the Ghostty engine, GPU, search, splits, layout switching, and save/open, then saves and exits. Running it a second time additionally checks restore. Prints `SELFTEST key=value` lines. **Overwrites `workspace.json`.** Used by CI (see `.github/workflows/ci.yml`), run twice headless. |
+| `--workspace NAME` / `-w NAME` | Start a separate instance on `layouts/NAME.json` (one workspace tab) instead of restoring `session.json`. It never writes `session.json`, so it runs next to your normal instance. See [Workspaces and Tabs](/docs/guides/workspaces#named-instances). |
+| `--selftest` | Headless self-test: builds a layout, checks the Ghostty engine, GPU, search, splits, layout switching, and save/open, then saves and exits. Running it a second time additionally checks restore. Prints `SELFTEST key=value` lines. **Overwrites `workspace.json` and `session.json`.** Used by CI (see `.github/workflows/ci.yml`), run twice headless. |
 | `--dump-panes` | Restores the current layout, prints each pane's startup configuration, working directory, and last screen lines, then exits **without saving**. Useful for inspecting saved state without risking a write. |
 | `--configure-pane` | Opens straight to the **Configure Pane** dialog for the focused/primary pane on launch. |
 | `update` | Downloads and installs the latest release if it is newer than this one (SHA-256 verified), then tells you to restart. `update --check` only reports (exit code `0` up to date, `10` update available); `update --force` reinstalls. See [Updating](/docs/getting-started/installation#updating). |

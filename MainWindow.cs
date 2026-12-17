@@ -272,8 +272,10 @@ public sealed partial class MainWindow : Window
         DockPanel.SetDock(menu, Dock.Top);
         DockPanel.SetDock(_status, Dock.Bottom);
         DockPanel.SetDock(_searchBar, Dock.Top);
+        WireTabStrip();
         root.Children.Add(menu);
         root.Children.Add(_status);
+        root.Children.Add(_tabStrip);
         root.Children.Add(_searchBar);
         root.Children.Add(_layoutHost);
         Content = root;
@@ -524,6 +526,22 @@ public sealed partial class MainWindow : Window
             () => SetFontSize(_fontSize - 1)));
         view.Items.Add(new Separator());
         view.Items.Add(Item("Themes…", null, () => _ = ShowThemesAsync()));
+        MenuItem tabPosition = new() { Header = "Tab Position" };
+        foreach (TabStripPosition position in Enum.GetValues<TabStripPosition>())
+        {
+            MenuItem item = new() { Header = position.ToString(), ToggleType = MenuItemToggleType.Radio };
+            item.Click += (_, _) => SetTabPositionEverywhere(position, persist: true);
+            tabPosition.Items.Add(item);
+        }
+
+        tabPosition.SubmenuOpened += (_, _) =>
+        {
+            foreach (MenuItem item in tabPosition.Items.OfType<MenuItem>())
+            {
+                item.IsChecked = (string?)item.Header == Config.ResolvedTabPosition.ToString();
+            }
+        };
+        view.Items.Add(tabPosition);
 
         MenuItem help = new() { Header = "Help" };
         help.Items.Add(Item("Quick Start", null, () => OpenUrl(QuickStartUrl)));
@@ -533,6 +551,16 @@ public sealed partial class MainWindow : Window
         MenuItem about = new() { Header = $"About wraithcairn {AppInfo.Version}…" };
         about.Click += async (_, _) => await AppInfo.ShowAboutAsync(this);
         help.Items.Add(about);
+
+        MenuItem workspaces = new() { Header = "Workspaces" };
+        workspaces.SubmenuOpened += (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, workspaces))
+            {
+                RebuildWorkspacesMenu(workspaces);
+            }
+        };
+        RebuildWorkspacesMenu(workspaces);
 
         MenuItem layouts = new() { Header = "Layouts" };
         layouts.SubmenuOpened += (_, e) =>
@@ -550,6 +578,7 @@ public sealed partial class MainWindow : Window
         Menu menu = new() { FontSize = 12 };
         menu.Items.Add(shell);
         menu.Items.Add(edit);
+        menu.Items.Add(workspaces);
         menu.Items.Add(layouts);
         menu.Items.Add(view);
         menu.Items.Add(pane);
@@ -1427,6 +1456,10 @@ public sealed partial class MainWindow : Window
         }
 
         Console.WriteLine($"SELFTEST windows={Windows.Count}");
+        if (restored)
+        {
+            ReportWorkspaceRestore();
+        }
 
         // Keep the primary window as the one restore selects next launch.
         _lastFocused = this;
@@ -1497,8 +1530,9 @@ public sealed partial class MainWindow : Window
                 && Headers("Help").Any(h => h?.StartsWith("About wraithcairn") == true);
             bool closeInPane = Headers("Pane").Contains("Close Pane") && !Headers("Shell").Contains("Close Pane");
             bool viewClean = !Headers("View").Any(h => h == "Check for Updates\u2026" || h?.StartsWith("About") == true);
-            Console.WriteLine($"SELFTEST menu_order={order == "Shell,Edit,Layouts,View,Pane,Help"} help_menu={helpOk} close_in_pane={closeInPane} view_clean={viewClean} ({order})");
+            Console.WriteLine($"SELFTEST menu_order={order == "Shell,Edit,Workspaces,Layouts,View,Pane,Help"} help_menu={helpOk} close_in_pane={closeInPane} view_clean={viewClean} ({order})");
 
+            await RunWorkspaceTabsSelfTestAsync();
             await RunThemeSelfTestAsync();
             await RunUpdateSelfTestAsync();
             await RunVoiceSelfTestAsync();
@@ -1940,6 +1974,7 @@ public sealed partial class MainWindow : Window
         bool alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
 
         if (_dragSource is not null && e.Key == Key.Escape) { CancelPaneDrag(); e.Handled = true; return; }
+        if (_tabStrip.IsDragging && e.Key == Key.Escape) { _tabStrip.CancelDrag(); e.Handled = true; return; }
 
         if (ctrlShift && e.Key == Key.T) { _ = NewTabAsync(null); e.Handled = true; }
         else if (ctrlShift && e.Key == Key.W) { ClosePane(); e.Handled = true; }
@@ -1957,6 +1992,8 @@ public sealed partial class MainWindow : Window
         else if (ctrlShift && e.Key == Key.I) { _ = ToggleVoiceInputAsync(); e.Handled = true; }
         else if (ctrlShift && e.Key == Key.N) { new MainWindow(null, isPrimary: false).Show(); e.Handled = true; }
         else if (ctrlShift && e.Key is Key.OemPlus or Key.Add) { EqualizeSplits(); e.Handled = true; }
+        else if (ctrlShift && !alt && e.Key == Key.Tab) { CycleWorkspace(-1); e.Handled = true; }
+        else if (ctrl && !alt && e.Key == Key.Tab) { CycleWorkspace(1); e.Handled = true; }
         else if (ctrlShift && e.Key == Key.PageDown) { MoveTab(1); e.Handled = true; }
         else if (ctrlShift && e.Key == Key.PageUp) { MoveTab(-1); e.Handled = true; }
         else if (ctrl && e.Key == Key.PageDown) { CycleTab(1); e.Handled = true; }
@@ -2503,7 +2540,15 @@ public sealed partial class MainWindow : Window
         UpdateStatus(tab);
         UpdateFocusBorders(tab);
         RefreshTabStrip();
-        Dispatcher.UIThread.Post(() => tab.Active?.Focus(), DispatcherPriority.Background);
+        // Deferred: only if this layout is still the one shown (rapid
+        // switching would otherwise focus, and re-activate, a hidden pane).
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(CurrentLayout, tab))
+            {
+                tab.Active?.Focus();
+            }
+        }, DispatcherPriority.Background);
         MarkLayoutDirty();
     }
 
@@ -2813,8 +2858,11 @@ public sealed partial class MainWindow : Window
 
         tab.Active = terminal;
         UpdateFocusBorders(tab);
-        UpdateStatus(tab);
-        UpdateWindowTitle(tab);
+        if (ReferenceEquals(tab, CurrentLayout))
+        {
+            UpdateStatus(tab);
+            UpdateWindowTitle(tab);
+        }
     }
 
     private void UpdateFocusBorders(Tab tab)
@@ -3562,6 +3610,11 @@ public sealed partial class MainWindow : Window
         {
             AppConfig fresh = AppConfig.Load(writeDefault: false);
             Config.AdoptThemeFrom(fresh);
+            if (fresh.ResolvedTabPosition != Config.ResolvedTabPosition)
+            {
+                SetTabPositionEverywhere(fresh.ResolvedTabPosition, persist: false);
+            }
+
             s_configReloads++;
             if (!ThemeDialog.IsOpen)
             {
@@ -3665,6 +3718,11 @@ public sealed partial class MainWindow : Window
 
     private void UpdateStatus(Tab tab)
     {
+        if (!ReferenceEquals(tab, CurrentLayout))
+        {
+            return; // the status bar describes the shown layout only
+        }
+
         string engine = tab.Active?.VtProcessorPreference.ToString() ?? "?";
         string ghostty = GhosttyVtProcessor.IsAvailable() ? "libghostty-vt" : "managed VT";
         string cwd = tab.Active is { } c && tab.Nodes.TryGetValue(c, out TerminalPaneNode? node)

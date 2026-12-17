@@ -5,6 +5,7 @@ usage: xtest-type.py SPEC...
   SPEC is a keysym name (e.g. "3", "a", "Return") optionally prefixed by
   modifiers joined with '+': "shift+3", "ctrl+d". Plain text runs can be
   given as text:hello world (letters/digits/space/symbols on a US layout).
+  click:X,Y left-clicks there; drag:X1,Y1,X2,Y2 drags with the left button.
 """
 import ctypes
 import ctypes.util
@@ -64,6 +65,26 @@ for spec in sys.argv[1:]:
         xtst.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
         xtst.XTestFakeMotionEvent(dpy, -1, x, y, 0)
         xtst.XTestFakeButtonEvent(dpy, 1, True, 0)
+        xtst.XTestFakeButtonEvent(dpy, 1, False, 0)
+        x11.XFlush(dpy)
+        time.sleep(0.3)
+        continue
+    if spec.startswith("drag:"):
+        # drag:X1,Y1,X2,Y2  press the left button at X1,Y1, move in steps, release at X2,Y2
+        x1, y1, x2, y2 = (int(v) for v in spec[5:].split(","))
+        xtst.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+        xtst.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+        xtst.XTestFakeMotionEvent(dpy, -1, x1, y1, 0)
+        x11.XFlush(dpy)
+        time.sleep(0.1)
+        xtst.XTestFakeButtonEvent(dpy, 1, True, 0)
+        x11.XFlush(dpy)
+        steps = 12
+        for i in range(1, steps + 1):
+            time.sleep(0.03)
+            xtst.XTestFakeMotionEvent(dpy, -1, x1 + (x2 - x1) * i // steps, y1 + (y2 - y1) * i // steps, 0)
+            x11.XFlush(dpy)
+        time.sleep(0.1)
         xtst.XTestFakeButtonEvent(dpy, 1, False, 0)
         x11.XFlush(dpy)
         time.sleep(0.3)

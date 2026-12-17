@@ -1,4 +1,8 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using RoyalTerminal.Avalonia.Controls;
 using RoyalTerminal.Avalonia.Services;
@@ -217,7 +221,11 @@ public sealed partial class MainWindow
 
         ActivateWorkspace(ws);
         await Task.WhenAll(sessions);
-        ws.ActiveLayout?.Active?.Focus();
+        if (ReferenceEquals(_activeWorkspace, ws))
+        {
+            ws.ActiveLayout?.Active?.Focus();
+        }
+
         MarkLayoutDirty();
         SaveWorkspace();
     }
@@ -238,7 +246,11 @@ public sealed partial class MainWindow
         AddFreshLayout(ws, sessions);
         ActivateWorkspace(ws);
         await Task.WhenAll(sessions);
-        ws.ActiveLayout?.Active?.Focus();
+        if (ReferenceEquals(_activeWorkspace, ws))
+        {
+            ws.ActiveLayout?.Active?.Focus();
+        }
+
         MarkLayoutDirty();
         SaveWorkspace();
     }
@@ -490,7 +502,8 @@ public sealed partial class MainWindow
                 await YieldForSplashAsync();
                 try
                 {
-                    fileGeometry ??= LoadWorkspaceLayouts(ws, sessions);
+                    (int Width, int Height, bool Maximized)? geometry = LoadWorkspaceLayouts(ws, sessions);
+                    fileGeometry ??= geometry;
                 }
                 catch (Exception ex)
                 {
@@ -693,9 +706,252 @@ public sealed partial class MainWindow
         return live;
     }
 
-    // ----- tab strip (filled in by WorkspaceTabStrip) -----------------------
+    // ----- tab strip ----------------------------------------------------------
+
+    private readonly WorkspaceTabStrip _tabStrip = new();
+
+    /// <summary>Hooks the strip's gestures to the workspace actions.</summary>
+    private void WireTabStrip()
+    {
+        _tabStrip.TabClicked += i => WithWorkspace(i, ActivateWorkspace);
+        _tabStrip.CloseRequested += i => WithWorkspace(i, CloseWorkspace);
+        _tabStrip.RenameRequested += i => WithWorkspace(i, ws => _ = RenameWorkspaceAsync(ws));
+        _tabStrip.MoveRequested += (from, to) => WithWorkspace(from, ws => MoveWorkspace(ws, to));
+        _tabStrip.AddRequested += anchor =>
+        {
+            ContextMenu menu = new();
+            foreach (MenuItem item in WorkspaceFileItems())
+            {
+                menu.Items.Add(item);
+            }
+
+            menu.Open(anchor);
+        };
+        _tabStrip.ContextMenuFor = BuildWorkspaceTabMenu;
+        ApplyTabPosition(Config.ResolvedTabPosition);
+    }
+
+    private void WithWorkspace(int index, Action<Workspace> action)
+    {
+        if (index >= 0 && index < _workspaces.Count)
+        {
+            action(_workspaces[index]);
+        }
+    }
 
     private void RefreshTabStrip()
     {
+        (Color background, Color foreground) = HeaderColors(s_paintedTheme ?? Config.ResolvedTheme);
+        _tabStrip.SetColors(background, foreground);
+        _tabStrip.SetTabs(
+            _workspaces.Select(ws => (ws.Name, ws.Path)).ToList(),
+            _activeWorkspace is { } active ? _workspaces.IndexOf(active) : -1);
     }
+
+    private void ApplyTabPosition(TabStripPosition position)
+    {
+        DockPanel.SetDock(_tabStrip, position switch
+        {
+            TabStripPosition.Right => Dock.Right,
+            TabStripPosition.Top => Dock.Top,
+            TabStripPosition.Bottom => Dock.Bottom,
+            _ => Dock.Left,
+        });
+        _tabStrip.SetPosition(position);
+    }
+
+    /// <summary>Moves the strip in every window, optionally saving "tabPosition" to config.json.</summary>
+    private static void SetTabPositionEverywhere(TabStripPosition position, bool persist)
+    {
+        Config.TabPosition = position.ToString().ToLowerInvariant();
+        foreach (MainWindow window in Windows)
+        {
+            window.ApplyTabPosition(position);
+        }
+
+        if (persist)
+        {
+            AppConfig.SaveStringSetting("tabPosition", Config.TabPosition);
+        }
+    }
+
+    /// <summary>Right-click menu of one workspace tab.</summary>
+    private ContextMenu BuildWorkspaceTabMenu(int index)
+    {
+        ContextMenu menu = new();
+        bool vertical = _tabStrip.Orientation == Avalonia.Layout.Orientation.Vertical;
+
+        MenuItem Item(string header, Action<Workspace> action, bool enabled = true)
+        {
+            MenuItem item = new() { Header = header, IsEnabled = enabled };
+            item.Click += (_, _) => WithWorkspace(index, action);
+            return item;
+        }
+
+        menu.Items.Add(Item("Rename Tab\u2026", ws => _ = RenameWorkspaceAsync(ws)));
+        menu.Items.Add(Item(vertical ? "Move Up" : "Move Left", ws => MoveWorkspace(ws, index - 1), index > 0));
+        menu.Items.Add(Item(vertical ? "Move Down" : "Move Right", ws => MoveWorkspace(ws, index + 1), index < _workspaces.Count - 1));
+        menu.Items.Add(Item("Copy File Path", ws => _ = Clipboard?.SetTextAsync(ws.Path)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Close Tab", CloseWorkspace));
+        return menu;
+    }
+
+    // ----- Workspaces menu ------------------------------------------------------
+
+    /// <summary>
+    /// Workspaces menu, rebuilt each time it opens:
+    ///   [switch]  one entry per workspace tab
+    ///   Next / Previous
+    ///   New Workspace / Open Workspace File / Open Recent
+    ///   Rename Tab / Close Tab
+    /// </summary>
+    private void RebuildWorkspacesMenu(MenuItem menu)
+    {
+        menu.Items.Clear();
+        for (int i = 0; i < _workspaces.Count; i++)
+        {
+            Workspace ws = _workspaces[i];
+            MenuItem item = new()
+            {
+                Header = ws.Name,
+                ToggleType = MenuItemToggleType.Radio,
+                IsChecked = ReferenceEquals(ws, _activeWorkspace),
+            };
+            ToolTip.SetTip(item, ws.Path);
+            item.Click += (_, _) => ActivateWorkspace(ws);
+            menu.Items.Add(item);
+        }
+
+        menu.Items.Add(new Separator());
+        MenuItem next = new() { Header = "Next Workspace", InputGesture = new KeyGesture(Key.Tab, KeyModifiers.Control), IsEnabled = _workspaces.Count > 1 };
+        next.Click += (_, _) => CycleWorkspace(1);
+        MenuItem prev = new() { Header = "Previous Workspace", InputGesture = new KeyGesture(Key.Tab, KeyModifiers.Control | KeyModifiers.Shift), IsEnabled = _workspaces.Count > 1 };
+        prev.Click += (_, _) => CycleWorkspace(-1);
+        menu.Items.Add(next);
+        menu.Items.Add(prev);
+        menu.Items.Add(new Separator());
+
+        foreach (MenuItem item in WorkspaceFileItems())
+        {
+            menu.Items.Add(item);
+        }
+
+        menu.Items.Add(new Separator());
+        MenuItem rename = new() { Header = "Rename Tab\u2026", IsEnabled = _activeWorkspace is not null };
+        rename.Click += (_, _) =>
+        {
+            if (_activeWorkspace is { } ws)
+            {
+                _ = RenameWorkspaceAsync(ws);
+            }
+        };
+        MenuItem close = new() { Header = "Close Tab", IsEnabled = _activeWorkspace is not null };
+        close.Click += (_, _) =>
+        {
+            if (_activeWorkspace is { } ws)
+            {
+                CloseWorkspace(ws);
+            }
+        };
+        menu.Items.Add(rename);
+        menu.Items.Add(close);
+    }
+
+    /// <summary>New Workspace..., Open Workspace File..., Open Recent (menu and "+").</summary>
+    private List<MenuItem> WorkspaceFileItems()
+    {
+        MenuItem create = new() { Header = "New Workspace\u2026" };
+        create.Click += async (_, _) => await PickNewWorkspaceAsync();
+        MenuItem open = new() { Header = "Open Workspace File\u2026" };
+        open.Click += async (_, _) => await PickWorkspaceFileAsync();
+
+        MenuItem recent = new() { Header = "Open Recent" };
+        List<string> paths = [NamedLayouts.PathFor(null), .. NamedLayouts.List().Select(n => NamedLayouts.PathFor(n))];
+        foreach (string path in paths.Where(p => File.Exists(p) || SessionFile.SamePath(p, NamedLayouts.PathFor(null))))
+        {
+            bool isOpen = FindOpenWorkspace(path) is not null;
+            MenuItem item = new()
+            {
+                Header = SessionFile.DefaultLabel(path) + (isOpen ? "   (open)" : string.Empty),
+            };
+            ToolTip.SetTip(item, path);
+            item.Click += async (_, _) => await OpenWorkspaceFileAsync(path);
+            recent.Items.Add(item);
+        }
+
+        recent.IsEnabled = recent.Items.Count > 0;
+        return [create, open, recent];
+    }
+
+    /// <summary>Asks where to create a new workspace file (save dialog, starts in layouts/).</summary>
+    private async Task PickNewWorkspaceAsync()
+    {
+        try
+        {
+            Directory.CreateDirectory(NamedLayouts.LayoutsDir);
+            IStorageFolder? start = await StorageProvider.TryGetFolderFromPathAsync(NamedLayouts.LayoutsDir);
+            IStorageFile? file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "New Workspace",
+                SuggestedStartLocation = start,
+                SuggestedFileName = Path.GetFileName(NewWorkspacePath()),
+                DefaultExtension = "json",
+                FileTypeChoices = [WorkspaceFileType],
+                ShowOverwritePrompt = true,
+            });
+            if (file?.TryGetLocalPath() is { } path)
+            {
+                await NewWorkspaceAsync(path);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            _status.Text = $"couldn't create workspace: {ex.Message}";
+        }
+
+        ActiveTab()?.Active?.Focus();
+    }
+
+    /// <summary>Asks for an existing workspace file to open as a tab.</summary>
+    private async Task PickWorkspaceFileAsync()
+    {
+        try
+        {
+            Directory.CreateDirectory(NamedLayouts.LayoutsDir);
+            IStorageFolder? start = await StorageProvider.TryGetFolderFromPathAsync(NamedLayouts.LayoutsDir);
+            IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open Workspace File",
+                SuggestedStartLocation = start,
+                AllowMultiple = true,
+                FileTypeFilter = [WorkspaceFileType, FilePickerFileTypes.All],
+            });
+            foreach (IStorageFile file in files)
+            {
+                if (file.TryGetLocalPath() is { } path)
+                {
+                    await OpenWorkspaceFileAsync(path);
+                }
+            }
+
+            if (files.Count > 0)
+            {
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            _status.Text = $"couldn't open workspace: {ex.Message}";
+        }
+
+        ActiveTab()?.Active?.Focus();
+    }
+
+    private static readonly FilePickerFileType WorkspaceFileType = new("Workspace (*.json)")
+    {
+        Patterns = ["*.json"],
+        MimeTypes = ["application/json"],
+    };
 }

@@ -5,9 +5,11 @@ title: Layouts
 
 # Layouts
 
-A **layout** is a named tree of split panes. A window can hold several
-layouts, but shows only one at a time — there is no tab strip; everything
-is driven from the **Layouts** menu and its shortcuts.
+A **layout** is a named tree of split panes. Each
+[workspace](/docs/guides/workspaces) (one tab in the tab strip) can hold
+several layouts, but shows only one at a time; switching between the
+layouts of a workspace is driven from the **Layouts** menu and its
+shortcuts.
 
 ## Switching Layouts
 
@@ -40,17 +42,18 @@ as you left it.
 Saved layouts are independent snapshots: editing (and resaving) one does
 not affect any layout already open from it, and vice versa.
 
-## Named Workspaces
+## Workspaces
 
-By default Wraithcairn reads and writes `workspace.json`, the one
-automatically-restored workspace for this machine. Launching with
-`--workspace NAME` (or `-w NAME`) starts a separate instance bound to its
-own `layouts/NAME.json`-style workspace file instead, so you can keep
-entirely separate sets of layouts — for example, one workspace per
-project — running side by side, each saved and restored independently.
+The layouts belong to the workspace whose tab is shown; each workspace
+file keeps its own. To keep separate sets of layouts (for example one per
+project), open or create more workspaces as tabs: see
+[Workspaces and Tabs](/docs/guides/workspaces). `--workspace NAME` (or
+`-w NAME`) still starts a separate instance bound to `layouts/NAME.json`.
 
 ## See Also
 
+- [Workspaces and Tabs](/docs/guides/workspaces) — the tab strip, one tab
+  per workspace file
 - [Per-Pane Startup](/docs/guides/per-pane-startup) — what each pane in a
   layout runs
 - [Files and Paths](/docs/reference/files-and-paths) — where

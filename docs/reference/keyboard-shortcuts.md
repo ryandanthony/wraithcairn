@@ -6,7 +6,7 @@ title: Keyboard Shortcuts
 # Keyboard Shortcuts
 
 Every shortcut below is also available from the menu bar (**Shell**,
-**Edit**, **Layouts**, **View**, **Pane**, **Help**).
+**Edit**, **Workspaces**, **Layouts**, **View**, **Pane**, **Help**).
 
 | Shortcut | Action |
 |---|---|
@@ -28,6 +28,8 @@ Every shortcut below is also available from the menu bar (**Shell**,
 | `Ctrl+Shift+F` | Find (`Enter` next, `Shift+Enter` previous, `Esc` close) |
 | `Ctrl+Shift+K` | Clear scrollback |
 | `Ctrl+Shift+I` | Voice input on/off for the active pane (offline, see [Voice Input](/docs/guides/voice-input)) |
+| `Ctrl+Tab` | Next workspace tab |
+| `Ctrl+Shift+Tab` | Previous workspace tab |
 | `Ctrl+PgUp` | Previous layout |
 | `Ctrl+PgDn` | Next layout |
 | `Ctrl+Shift+PgUp` | Move active layout up in the list |
@@ -53,9 +55,16 @@ paste.
 | Click a header bar | Focus that pane |
 | Double-click a header bar | Zoom / unzoom that pane |
 | Right-click a pane or its header | Pane menu |
+| Click a workspace tab | Show that workspace |
+| Drag a workspace tab along the strip | Reorder the tabs (`Esc` cancels) |
+| Double-click a workspace tab | Rename the tab |
+| Middle-click a workspace tab, or its `×` | Close the tab |
+| Right-click a workspace tab | Tab menu (rename, move, copy path, close) |
+| `+` in the tab strip | New workspace / open a workspace file |
 
 ## See Also
 
+- [Workspaces and Tabs](/docs/guides/workspaces)
 - [Layouts](/docs/guides/layouts)
 - [Splits and Panes](/docs/guides/splits-and-panes)
 - [Per-Pane Startup](/docs/guides/per-pane-startup)

@@ -13,8 +13,10 @@ named layout.
 
 Run the binary (see [Installation](/docs/getting-started/installation)).
 On first launch there is no saved workspace yet, so Wraithcairn opens a
-single window with one layout containing a single pane running your
-default shell.
+single window with one workspace tab (*default*, on the left) holding one
+layout with a single pane running your default shell. Add more workspace
+tabs with the `+` at the end of the tab strip (see
+[Workspaces and Tabs](/docs/guides/workspaces)).
 
 If `~/.config/ghostty/config` exists, its font, theme, and color settings
 are picked up automatically (see
@@ -53,8 +55,8 @@ Once you like the arrangement, open the **Layouts** menu and choose
 `layouts/NAME.json`. Use **Open Saved Layout** later (in this window or a
 fresh launch) to load it back as a new, running layout.
 
-You don't have to save manually for day-to-day use: the whole workspace
-(open windows, layouts, splits, ratios, and per-pane state) is saved
+You don't have to save manually for day-to-day use: every open
+workspace (its tab, layouts, splits, ratios, and per-pane state) is saved
 automatically and restored the next time you launch. Saved layouts under
 **Save Layout As…** are for layouts you want to reopen deliberately, by
 name, including from a new window or instance (`--workspace NAME`).

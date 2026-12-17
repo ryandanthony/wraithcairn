@@ -40,6 +40,21 @@ public sealed class AppConfig
     /// <summary>Show a splash window while the saved layout loads (null/missing = on).</summary>
     public bool? ShowSplash { get; set; }
 
+    /// <summary>
+    /// Where the workspace tab strip sits: "left" (default), "right", "top",
+    /// "bottom" or "hidden".
+    /// </summary>
+    public string? TabPosition { get; set; }
+
+    /// <summary><see cref="TabPosition"/> parsed; unknown values mean left.</summary>
+    [JsonIgnore]
+    public TabStripPosition ResolvedTabPosition => ParseTabPosition(TabPosition);
+
+    public static TabStripPosition ParseTabPosition(string? value) =>
+        Enum.TryParse(value?.Trim(), ignoreCase: true, out TabStripPosition parsed) && Enum.IsDefined(parsed)
+            ? parsed
+            : TabStripPosition.Left;
+
     /// <summary>Optional explicit shell, e.g. "/usr/bin/fish". Null = $SHELL.</summary>
     public string? Shell { get; set; }
 
@@ -146,6 +161,7 @@ public sealed class AppConfig
             config.UseGhosttyConfig = appOverrides.UseGhosttyConfig;
             config.ShowSplash = appOverrides.ShowSplash;
             if (appOverrides.Shell is not null) config.Shell = appOverrides.Shell;
+            config.TabPosition = appOverrides.TabPosition;
             config.VoiceModelsDir = appOverrides.VoiceModelsDir;
             config.VoiceInputDevice = appOverrides.VoiceInputDevice;
             config.VoiceIdleStopSeconds = appOverrides.VoiceIdleStopSeconds;
@@ -221,6 +237,8 @@ public sealed class AppConfig
                   "restoreScrollback": false,
                   // Splash window while the saved layout loads.
                   "showSplash": true,
+                  // Workspace tabs: "left", "right", "top", "bottom" or "hidden".
+                  "tabPosition": "left",
                   "useGhosttyConfig": true,
                   // Voice input (Ctrl+Shift+I) runs offline. Its speech model
                   // (~68 MB) downloads on first use into "models" next to this
@@ -278,7 +296,14 @@ public sealed class AppConfig
     /// Writes "theme" into config.json (null = inherit Ghostty's), keeping the
     /// file's comments and layout. Returns false if the file could not be written.
     /// </summary>
-    public static bool SaveThemeSetting(string? theme)
+    public static bool SaveThemeSetting(string? theme) => SaveStringSetting("theme", theme);
+
+    /// <summary>
+    /// Writes one top-level string setting into config.json (null writes
+    /// null), keeping the file's comments and layout. Returns false if the
+    /// file could not be written.
+    /// </summary>
+    public static bool SaveStringSetting(string key, string? value)
     {
         try
         {
@@ -290,13 +315,13 @@ public sealed class AppConfig
             string text = File.Exists(AppConfigPath) ? File.ReadAllText(AppConfigPath) : "{\n}\n";
             // Relaxed escaping keeps names readable for hand edits
             // ("Dracula+", not "Dracula\u002B"); still valid JSON.
-            string value = theme is null
+            string json = value is null
                 ? "null"
-                : JsonSerializer.Serialize(theme, new JsonSerializerOptions
+                : JsonSerializer.Serialize(value, new JsonSerializerOptions
                 {
                     Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
                 });
-            string updated = Jsonc.SetTopLevelProperty(text, "theme", value);
+            string updated = Jsonc.SetTopLevelProperty(text, key, json);
             Directory.CreateDirectory(ConfigDir);
             string tmp = AppConfigPath + ".tmp";
             File.WriteAllText(tmp, updated);
@@ -305,7 +330,7 @@ public sealed class AppConfig
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"could not save theme to config.json: {ex.Message}");
+            Console.Error.WriteLine($"could not save {key} to config.json: {ex.Message}");
             return false;
         }
     }
