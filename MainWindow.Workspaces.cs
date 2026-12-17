@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -718,6 +719,24 @@ public sealed partial class MainWindow
     /// <summary>Hooks the strip's gestures to the workspace actions.</summary>
     private void WireTabStrip()
     {
+        if (Environment.GetEnvironmentVariable("WRAITHCAIRN_TRACE") == "1")
+        {
+            // For scripts/test-workspace-tabs.sh: tab centers in screen pixels.
+            string traced = string.Empty;
+            _tabStrip.LayoutUpdated += (_, _) =>
+            {
+                string centers = string.Join(';', _tabStrip.TabControls
+                    .Where(t => t.IsEffectivelyVisible && t.Bounds.Width > 0)
+                    .Select(t => t.PointToScreen(new Point(t.Bounds.Width / 2, t.Bounds.Height / 2)))
+                    .Select(p => $"{p.X},{p.Y}"));
+                if (centers.Length > 0 && centers != traced)
+                {
+                    traced = centers;
+                    Console.WriteLine($"TRACE strip tabs={centers}");
+                }
+            };
+        }
+
         _tabStrip.TabClicked += i => WithWorkspace(i, ActivateWorkspace);
         _tabStrip.CloseRequested += i => WithWorkspace(i, CloseWorkspace);
         _tabStrip.RenameRequested += i => WithWorkspace(i, ws => _ = RenameWorkspaceAsync(ws));
