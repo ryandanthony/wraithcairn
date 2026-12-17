@@ -218,6 +218,15 @@ jobs:
           sleep 2
           DISPLAY_TEST=:98 scripts/test-workspace-tabs.sh
 
+      # Program resume (OSC 7577) with real keys and a real click: a program
+      # reports, wraithcairn quits (SIGTERM), restarts with "ask", Resume.
+      - name: Program resume (real keys + click)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          Xvfb :97 -screen 0 1200x800x24 &
+          sleep 2
+          DISPLAY_TEST=:97 scripts/test-program-resume.sh
+
       - name: Selftest (headless, run 2 - restore)
         if: matrix.os == 'ubuntu-latest'
         run: |
