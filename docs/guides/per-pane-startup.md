@@ -12,7 +12,7 @@ at a plain shell.
 
 ## Configure Pane
 
-Open the dialog with `Ctrl+Shift+P`, from **Pane > Configure Pane…**, or
+Open the dialog with `Ctrl+Shift+P`, from **☰ > Pane > Configure Pane…**, or
 by right-clicking a pane and choosing **Configure Pane…**. It sets:
 
 | Field | Meaning |

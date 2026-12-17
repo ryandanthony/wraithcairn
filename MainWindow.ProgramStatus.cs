@@ -53,6 +53,7 @@ public partial class MainWindow
         // done report after a clear shows again.
         IReadOnlyList<TerminalProgramStatus> records = terminal.ProgramStatuses ?? [];
         info.AcknowledgedStatuses.IntersectWith(records);
+        info.ClearedStatuses.IntersectWith(records);
         if (Environment.GetEnvironmentVariable("WRAITHCAIRN_TRACE") == "1")
         {
             Console.WriteLine($"TRACE status {string.Join(" | ", records.Select(r => $"{r.Id}:{r.State}:{r.App}"))}");
@@ -78,7 +79,22 @@ public partial class MainWindow
     }
 
     private StatusSummary PaneStatus(TerminalControl terminal, PaneInfo info) =>
-        ProgramStatusView.Summarize(terminal.ProgramStatuses, info.AcknowledgedStatuses, _statusFrame);
+        ProgramStatusView.Summarize(
+            info.ClearedStatuses.Count == 0
+                ? terminal.ProgramStatuses
+                : terminal.ProgramStatuses?.Where(r => !info.ClearedStatuses.Contains(r)).ToList(),
+            info.AcknowledgedStatuses,
+            _statusFrame);
+
+    /// <summary>Pane menu "Clear Status": hides every record the pane shows now (new reports show again).</summary>
+    private void ClearProgramStatus(TerminalControl terminal)
+    {
+        if (_panes.TryGetValue(terminal, out PaneInfo? info) && terminal.ProgramStatuses is { Count: > 0 } records)
+        {
+            info.ClearedStatuses.UnionWith(records);
+            RefreshProgramStatus();
+        }
+    }
 
     /// <summary>Roll-up of one layout's panes.</summary>
     private StatusSummary LayoutStatus(Tab layout) =>
@@ -115,7 +131,12 @@ public partial class MainWindow
             anyWorking |= info.Status.Level == StatusLevel.Working;
         }
 
-        _tabStrip.SetBadges(_workspaces.Select(WorkspaceStatus).ToList());
+        _tabStrip.SetBadges(_workspaces.Select(WorkspaceStatus).ToList(), Layouts.Select(LayoutStatus).ToList());
+        UpdateStatusCounts();
+        foreach (Tab layout in AllLayouts)
+        {
+            UpdateFocusBorders(layout);
+        }
 
         // Spinner only while something is working.
         if (anyWorking && _statusSpinner is null)
@@ -132,6 +153,110 @@ public partial class MainWindow
         {
             _statusSpinner.Stop();
             _statusSpinner = null;
+        }
+    }
+
+    /// <summary>The status bar's count group: panes by level in every workspace, and panes asking to resume.</summary>
+    private void UpdateStatusCounts()
+    {
+        int Count(StatusLevel level) => _panes.Values.Count(i => i.Status.Level == level);
+        _status.SetCounts(
+            Count(StatusLevel.Blocked),
+            Count(StatusLevel.Error),
+            Count(StatusLevel.Working),
+            Count(StatusLevel.Done),
+            _panes.Values.Count(i => i.ResumeBar is not null),
+            _statusFrame);
+    }
+
+    /// <summary>Opens the attention list above the status bar counts.</summary>
+    private void ShowAttentionList(Control anchor)
+    {
+        if (_attention.IsOpen)
+        {
+            _attention.Close();
+            return;
+        }
+
+        _attention.Open(anchor, AttentionEntries());
+    }
+
+    /// <summary>Every pane with a program status, for the attention list.</summary>
+    private List<AttentionEntry> AttentionEntries() =>
+        AttentionPanes(working: true)
+            .Select(p => new AttentionEntry(
+                p.Info.Status.Level,
+                p.Info.Status.Glyph,
+                $"{p.Layout.Workspace.Name} \u203a {p.Layout.Name}",
+                PaneLabel(p.Terminal),
+                AttentionMessage(p.Info.Status),
+                p.Terminal))
+            .ToList();
+
+    private static string AttentionMessage(StatusSummary status) =>
+        status.Detail.Length == 0 ? status.Label : $"{status.Label}: {status.Detail}";
+
+    /// <summary>
+    /// Panes that need you, most urgent first: blocked, then failed, then
+    /// done; in strip order within a level. With <paramref name="working"/>,
+    /// working panes follow (the attention list shows them too).
+    /// </summary>
+    private List<(TerminalControl Terminal, Tab Layout, PaneInfo Info)> AttentionPanes(bool working = false)
+    {
+        static int Rank(StatusLevel level) => level switch
+        {
+            StatusLevel.Blocked => 0,
+            StatusLevel.Error => 1,
+            StatusLevel.Done => 2,
+            StatusLevel.Working => 3,
+            _ => int.MaxValue,
+        };
+
+        int last = working ? 3 : 2;
+        return AllLayouts
+            .SelectMany(layout => TerminalPaneLayout.CollectLeafControls(layout.Root).Select(terminal => (terminal, layout)))
+            .Where(x => _panes.ContainsKey(x.terminal))
+            .Select(x => (Terminal: x.terminal, Layout: x.layout, Info: _panes[x.terminal]))
+            .Where(x => Rank(x.Info.Status.Level) <= last)
+            .OrderBy(x => Rank(x.Info.Status.Level)) // stable: strip order within a level
+            .ToList();
+    }
+
+    /// <summary>Ctrl+Shift+J: shows the next pane that needs you (wraps around).</summary>
+    private void JumpToNextAttention()
+    {
+        List<(TerminalControl Terminal, Tab Layout, PaneInfo Info)> panes = AttentionPanes();
+        if (panes.Count == 0)
+        {
+            return;
+        }
+
+        int current = panes.FindIndex(p => ReferenceEquals(p.Terminal, ActiveTab()?.Active));
+        JumpToPane(panes[(current + 1) % panes.Count].Terminal);
+    }
+
+    /// <summary>Shows a pane wherever it is: its workspace, its layout, then focus (with a short flash).</summary>
+    private void JumpToPane(TerminalControl terminal)
+    {
+        if (FindTab(terminal) is not { } layout)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(layout.Workspace, _activeWorkspace))
+        {
+            ActivateWorkspace(layout.Workspace);
+        }
+
+        if (!ReferenceEquals(layout, CurrentLayout))
+        {
+            SwitchToLayout(layout);
+        }
+
+        terminal.Focus();
+        if (_panes.TryGetValue(terminal, out PaneInfo? info))
+        {
+            info.Frame.Flash();
         }
     }
 

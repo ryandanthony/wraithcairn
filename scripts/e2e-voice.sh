@@ -123,7 +123,7 @@ ok = live == expect_live and "country" in final.lower() and b"\r" not in data an
 print(f"E2E live_typing={live} expected={expect_live} final_ok={'country' in final.lower()} result={'PASS' if ok else 'FAIL'}")
 EOF
 grep -c "TRACE key I mods=Control, Shift" "$work/app.log" | sed 's/^/ctrl+shift+i key events seen by app: /'
-# The red mic indicator (#f38ba8) in the pane header. On: an X capture
+# The mic indicator (theme error color, traced by the app) in the pane header. On: an X capture
 # taken while the speech plays (screen captures of a bare X server can trail
 # the window by a frame or two, so this is sampled well into listening).
 # Off: the app's own render of its window 1 s after dictation ended
@@ -131,15 +131,21 @@ grep -c "TRACE key I mods=Control, Shift" "$work/app.log" | sed 's/^/ctrl+shift+
 python3 - "$work" <<'EOF'
 import sys
 from PIL import Image
+import re
 w = sys.argv[1]
+# The indicator is drawn in the theme's error color; the app traces it.
+m = re.search(r"TRACE voice indicator color=#([0-9a-f]{6})", open(f"{w}/app.log").read())
+want = tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4)) if m else (0xf3, 0x8b, 0xa8)
+print(f"indicator color=#{bytes(want).hex()}")
 def red(name, top):
     try:
-        im = Image.open(f"{w}/{name}").convert("RGB").crop((0, top, 1200, top + 24))
+        # The pane header bar sits at the top of its card, under no menu bar.
+        im = Image.open(f"{w}/{name}").convert("RGB").crop((0, top, 1200, top + 50))
     except FileNotFoundError:
         return -1
-    return sum(1 for p in im.getdata() if abs(p[0] - 0xf3) < 24 and abs(p[1] - 0x8b) < 24 and abs(p[2] - 0xa8) < 24)
-on = max(red("listening.png", 40), red("listening-late.png", 40))
-off = red("inapp-stopped.png", 30)
+    return sum(1 for p in im.getdata() if all(abs(p[i] - want[i]) < 24 for i in range(3)))
+on = max(red("listening.png", 0), red("listening-late.png", 0))
+off = red("inapp-stopped.png", 0)
 ended = "TRACE voice ended reason=stopped" in open(f"{w}/app.log").read()
 print(f"indicator_pixels listening={on} after_stop_inapp={off} session_ended={ended}")
 print(f"E2E indicator={'PASS' if on > 30 and off == 0 and ended else 'FAIL'}")

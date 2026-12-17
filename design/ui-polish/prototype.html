@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang=en>
+<head>
+<meta charset=utf-8>
+<title>wraithcairn UI polish: interactive prototype</title>
+<style>
+/* ===== page (outside the mock window) ===================================== */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ui:'Inter','Noto Sans',system-ui,sans-serif;--mono:'JetBrainsMono Nerd Font','JetBrains Mono','DejaVu Sans Mono',monospace}
+body{background:#0c0c10;color:#d6d6e0;font:13px/1.45 var(--ui);padding:18px 22px 40px}
+.demo{max-width:1400px;margin:0 auto 14px}
+.demo h1{font-size:19px;font-weight:650;letter-spacing:-.01em}
+.demo h1 small{font-size:12px;font-weight:400;color:#8a8a9c;margin-left:8px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:10px}
+.grp{display:flex;align-items:center;gap:6px}
+.grp>span{color:#8a8a9c;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
+.seg{display:flex;background:#1b1b23;border:1px solid #2c2c38;border-radius:8px;padding:2px}
+.seg button,.act{font:inherit;font-size:12.5px;color:#c8c8d4;background:none;border:none;padding:4px 11px;border-radius:6px;cursor:pointer}
+.seg button.on{background:#3a3a4c;color:#fff;font-weight:600}
+.act{background:#1b1b23;border:1px solid #2c2c38;border-radius:8px}
+.act:hover,.seg button:hover{color:#fff}
+.tips{color:#8a8a9c;font-size:12px;margin-top:9px}
+.tips b{color:#c8c8d4;font-weight:600}
+.lookinfo{max-width:1400px;margin:14px auto 0;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.lookinfo div{background:#15151c;border:1px solid #26262f;border-radius:10px;padding:10px 13px;color:#a6a6b6;font-size:12.5px;cursor:pointer}
+.lookinfo div.on{border-color:#6b7cff;background:#181a28}
+.lookinfo b{display:block;color:#e8e8f0;font-size:13.5px;margin-bottom:2px}
+
+/* ===== mock window: base ================================================== */
+.win{--r:8px;--gap:6px;--pad:6px;--hdr:30px;position:relative;max-width:1400px;height:800px;margin:0 auto;display:flex;flex-direction:column;
+  background:var(--bg);color:var(--fg);border-radius:12px;overflow:hidden;font:12.5px/1.3 var(--ui);box-shadow:0 24px 70px #000a;user-select:none}
+.menubar{height:30px;flex:none;display:flex;align-items:center;gap:1px;padding:0 8px;background:var(--menu);border-bottom:1px solid var(--edge)}
+.menubar span{padding:4px 9px;border-radius:5px}
+.menubar span:hover{background:var(--hover)}
+.body{flex:1;display:flex;min-height:0}
+.body.col{flex-direction:column}
+.side{width:200px;flex:none;background:var(--strip);border-right:1px solid var(--edge);padding:8px 6px;display:flex;flex-direction:column;gap:1px;overflow:auto}
+.ws,.lay{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;position:relative}
+.ws{color:var(--dim)}
+.ws.open{color:var(--fg);font-weight:600}
+.ws:hover,.lay:hover{background:var(--hover)}
+.tw{width:10px;font-size:10px;color:var(--dim);flex:none}
+.nm{flex:1;overflow:hidden;text-overflow:ellipsis}
+.lay{padding-left:24px;color:var(--dim)}
+.lay.on{color:var(--fg);background:var(--active)}
+.lay .key{font-size:10px;color:var(--dim);opacity:0;transition:opacity .15s}
+.lay:hover .key{opacity:.8}
+.add{padding:7px 8px;color:var(--dim);cursor:pointer;border-radius:6px;white-space:nowrap}
+.add:hover{background:var(--hover);color:var(--fg)}
+.l-blocked{--c:var(--warn);--s:var(--warn-soft)}
+.l-error{--c:var(--err);--s:var(--err-soft)}
+.l-working{--c:var(--accent);--s:var(--accent-soft)}
+.l-done{--c:var(--ok);--s:var(--ok-soft)}
+.bdg{color:var(--c);font-weight:700;font-size:12px;width:14px;text-align:center;flex:none}
+.spin{display:inline-block;animation:spin 1s steps(4) infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{50%{opacity:.35}}
+@keyframes fade{0%,85%{opacity:1}100%{opacity:0}}
+@keyframes flash{from{outline:3px solid var(--accent);outline-offset:1px}to{outline:3px solid transparent;outline-offset:8px}}
+
+.tabs{display:flex;align-items:flex-end;gap:2px;padding:6px 8px 0;background:var(--strip);border-bottom:1px solid var(--edge);flex:none}
+.ttab{display:flex;gap:8px;align-items:center;padding:6px 14px;min-width:140px;border-radius:8px 8px 0 0;color:var(--dim);cursor:pointer;margin-bottom:-1px;border:1px solid transparent;white-space:nowrap}
+.ttab:hover{color:var(--fg)}
+.ttab.on{background:var(--bg);color:var(--fg);font-weight:600;border-color:var(--edge);border-bottom-color:var(--bg)}
+.tabs .add{margin-bottom:3px}
+.laybar{display:flex;gap:4px;padding:6px 8px 0;flex:none;align-items:center}
+.laybar .lbl{font-size:10px;letter-spacing:.08em;color:var(--dim);margin-right:4px}
+.lchip{display:flex;gap:6px;align-items:center;padding:3px 11px;border-radius:999px;color:var(--dim);cursor:pointer}
+.lchip:hover{background:var(--hover)}
+.lchip.on{background:var(--active);color:var(--fg);font-weight:600}
+
+.panes{flex:1;display:grid;gap:var(--gap);padding:var(--pad);min-height:0;min-width:0}
+.pane{position:relative;display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--bg);border:1px solid var(--edge);border-radius:var(--r);overflow:hidden;cursor:text;transition:border-color .25s,box-shadow .25s}
+.pane.focus{border-color:var(--accent)}
+.pane.tint-warn{border-color:var(--warn)}
+.pane.tint-err{border-color:var(--err)}
+.pane.flash{animation:flash .9s ease-out}
+.hdr{height:var(--hdr);flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;position:relative;cursor:grab;white-space:nowrap}
+.grip{color:var(--dim);font-size:11px;opacity:.55}
+.title{font-weight:600}
+.ctx{color:var(--dim);overflow:hidden;text-overflow:ellipsis;min-width:24px;flex:0 3 auto}
+.chips{margin-left:auto;display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;justify-content:flex-end}
+.chip{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;color:var(--c)}
+.chip b{font-weight:600;white-space:nowrap}
+.chip .m{color:var(--fg);opacity:.72;overflow:hidden;text-overflow:ellipsis;font-weight:400}
+.ico{color:var(--dim);font-size:13px;cursor:help;flex:none}
+.rchip{flex:none;font-size:11px;padding:1px 8px;border-radius:999px;background:var(--ok-soft);color:var(--ok);font-weight:600;animation:fade 10s linear forwards}
+.prog{position:absolute;left:0;bottom:0;height:2px;background:var(--accent);transition:width .35s ease}
+.term{flex:1;padding:8px 12px;font:var(--fs,12.5px)/1.5 var(--mono);white-space:pre;overflow:hidden}
+.term .d{color:var(--dim)} .term .ac{color:var(--accent)} .term .ok{color:var(--ok)} .term .wa{color:var(--warn)} .term .er{color:var(--err)}
+.term .pc{color:var(--accent);font-weight:700} .term .pa{color:var(--ok);font-weight:700}
+.cur{background:var(--fg);animation:pulse 1.1s steps(1) infinite}
+.pane:not(.has-focus) .cur{background:none;outline:1px solid var(--dim);animation:none}
+
+.ask{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--accent-soft);border-bottom:1px solid var(--edge);white-space:nowrap;flex:none;cursor:default}
+.ask .ai{color:var(--accent);font-size:14px}
+.ask code{font:11.5px var(--mono);padding:2px 7px;border-radius:5px;background:var(--hover);overflow:hidden;text-overflow:ellipsis;min-width:40px}
+.ask .in{color:var(--dim);overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ask .sp{flex:1}
+.win button{font:inherit;font-weight:600;font-size:11.5px;padding:3px 12px;border-radius:6px;border:1px solid var(--edge);background:var(--bg);color:var(--fg);cursor:pointer;flex:none}
+.win button:hover{border-color:var(--dim)}
+.win button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.band{display:flex;align-items:center;gap:10px;padding:7px 12px;background:var(--accent-soft);border-bottom:1px solid var(--edge);flex:none}
+.band .ai{color:var(--accent);font-size:15px}
+.band .sp{flex:1}
+
+.sbar{height:28px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;background:var(--menu);border-top:1px solid var(--edge);white-space:nowrap}
+.pill{display:flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;color:var(--c);cursor:pointer;font-weight:600}
+.pill:hover{background:var(--hover)}
+.calm{color:var(--dim);padding:2px 6px}
+.kbd{border:1px solid var(--edge);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:10.5px;color:var(--dim);margin-left:4px}
+.sctx{margin-left:auto;color:var(--dim);cursor:help;overflow:hidden;text-overflow:ellipsis}
+.seggrp{display:contents}
+.sctx b{font-weight:400}
+.sctx span + span::before{content:' · '}
+
+.pop{position:absolute;left:10px;bottom:34px;width:680px;background:var(--menu);border:1px solid var(--edge);border-radius:10px;box-shadow:0 18px 50px #0009;padding:6px;z-index:20}
+.pop h4{font-size:10.5px;letter-spacing:.08em;color:var(--dim);padding:8px 10px 4px;font-weight:600}
+.row{display:grid;grid-template-columns:18px 260px 1fr auto;gap:8px;align-items:center;padding:6px 10px;border-radius:6px;cursor:pointer}
+.row:hover,.row.sel{background:var(--active)}
+.row .path{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .path b{color:var(--fg);font-weight:600}
+.row .msg{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pop .foot{color:var(--dim);font-size:11px;padding:7px 10px 3px;border-top:1px solid var(--edge);margin-top:4px}
+.cm{position:absolute;z-index:30;min-width:240px;background:var(--menu);border:1px solid var(--edge);border-radius:8px;box-shadow:0 12px 40px #0009;padding:4px}
+.cm div{padding:6px 10px;border-radius:5px;cursor:pointer}
+.cm div:hover{background:var(--active)}
+.cm hr{border:none;border-top:1px solid var(--edge);margin:4px 0}
+.restoring{position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 70%,transparent);z-index:40;font-size:14px}
+.restoring span{background:var(--menu);border:1px solid var(--edge);padding:10px 18px;border-radius:10px}
+
+/* ===== look 1: Quiet (minimal, hairlines, dots) ========================== */
+.win[data-look=quiet]{--r:8px;--gap:6px;--pad:6px;--hdr:30px}
+[data-look=quiet] .menubar,[data-look=quiet] .sbar,[data-look=quiet] .side,[data-look=quiet] .tabs{background:var(--bg)}
+[data-look=quiet] .lay.on{background:none;font-weight:600}
+[data-look=quiet] .lay.on::before{content:'';position:absolute;left:12px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--accent)}
+[data-look=quiet] .lchip.on{background:none;box-shadow:inset 0 -2px 0 var(--accent);border-radius:0}
+[data-look=quiet] .hdr{border-bottom:1px solid var(--edge)}
+[data-look=quiet] .pane.focus{border-color:color-mix(in srgb,var(--accent) 65%,var(--edge))}
+[data-look=quiet] .pane.focus .title{color:var(--accent)}
+[data-look=quiet] .pane.tint-warn .hdr{border-bottom-color:var(--warn)}
+[data-look=quiet] .pane.tint-err .hdr{border-bottom-color:var(--err)}
+[data-look=quiet] .chip .g,[data-look=quiet] .pill .g{display:none}
+[data-look=quiet] .chip::before,[data-look=quiet] .pill::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
+[data-look=quiet] .chip.l-working::before,[data-look=quiet] .pill.l-working::before{animation:pulse 1.4s ease-in-out infinite}
+[data-look=quiet] .chip b{font-weight:500}
+[data-look=quiet] .pill{color:var(--fg);font-weight:500}
+[data-look=quiet] .bdg{font-size:0}
+[data-look=quiet] .bdg::after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--c)}
+[data-look=quiet] .bdg.l-working::after{animation:pulse 1.4s ease-in-out infinite}
+[data-look=quiet] .prog{height:1px}
+[data-look=quiet] .ask{background:none}
+[data-look=quiet] .band{background:var(--bg)}
+[data-look=quiet] .rchip{background:none;padding:0}
+
+/* ===== look 2: Soft (floating cards, pills, glow) ======================== */
+.win[data-look=soft]{--r:12px;--gap:10px;--pad:4px 10px 10px;--hdr:30px;background:var(--deep)}
+[data-look=soft] .menubar{background:transparent;border-bottom:none}
+[data-look=soft] .side{background:transparent;border-right:none;padding:4px 2px 10px 10px;gap:2px}
+[data-look=soft] .ws,[data-look=soft] .lay{border-radius:8px;padding:7px 10px}
+[data-look=soft] .lay{padding-left:26px}
+[data-look=soft] .lay.on{background:var(--bg);box-shadow:0 1px 0 var(--edge),0 4px 12px -6px #0008}
+[data-look=soft] .pane{border:none;box-shadow:0 0 0 1px var(--edge),0 14px 34px -16px #000c}
+[data-look=soft] .pane.focus{box-shadow:0 0 0 2px var(--accent),0 14px 34px -16px #000c}
+[data-look=soft] .pane.tint-warn{box-shadow:0 0 0 2px var(--warn),0 0 26px -8px var(--warn)}
+[data-look=soft] .pane.tint-err{box-shadow:0 0 0 2px var(--err),0 0 26px -8px var(--err)}
+[data-look=soft] .hdr{margin:5px 5px 0;border-radius:8px;background:var(--hover);padding:0 8px}
+[data-look=soft] .chip{background:var(--s);padding:2px 10px 2px 8px;border-radius:999px}
+[data-look=soft] .prog{height:3px;border-radius:3px;bottom:0}
+[data-look=soft] .sbar{background:transparent;border-top:none;height:38px;padding:0 10px 8px;gap:8px}
+/* Soft status bar: Pro's segmented structure (one bar, dividers, solid blocked/failed)
+   kept soft: a rounded floating group, UI font, gentle shadow, softer solid fills. */
+[data-look=soft] .seggrp,[data-look=soft] .sctx{display:flex;align-items:stretch;height:26px;border-radius:9px;background:var(--bg);
+  box-shadow:0 0 0 1px var(--edge),0 6px 16px -10px #000c;overflow:hidden}
+[data-look=soft] .seggrp .pill,[data-look=soft] .seggrp .calm{border-radius:0;padding:0 12px;height:100%;background:none;font-size:12px;display:flex;align-items:center;gap:6px}
+[data-look=soft] .seggrp > * + *{box-shadow:inset 1px 0 0 var(--edge)}
+[data-look=soft] .seggrp .pill:hover{background:var(--hover)}
+[data-look=soft] .seggrp .pill.l-blocked,[data-look=soft] .seggrp .pill.l-error{background:color-mix(in srgb,var(--c) 88%,var(--bg));color:var(--bg);box-shadow:none}
+[data-look=soft] .seggrp .pill.l-blocked:hover,[data-look=soft] .seggrp .pill.l-error:hover{background:var(--c)}
+[data-look=soft] .seggrp .pill.l-working,[data-look=soft] .seggrp .pill.l-done{font-weight:600}
+[data-look=soft] .sbar > .kbd{opacity:.8}
+[data-look=soft] .sctx{margin-left:auto;padding:0}
+[data-look=soft] .sctx span{display:flex;align-items:center;padding:0 11px}
+[data-look=soft] .sctx span + span{box-shadow:inset 1px 0 0 var(--edge)}
+[data-look=soft] .sctx span + span::before{content:none}
+[data-look=soft] .sctx b{color:var(--fg);font-weight:600}
+[data-look=soft] .tabs{background:transparent;border:none;padding:4px 10px;align-items:center}
+[data-look=soft] .ttab{border-radius:10px;margin:0;border:none;padding:6px 14px}
+[data-look=soft] .ttab.on{background:var(--bg);box-shadow:0 1px 0 var(--edge),0 4px 12px -6px #0008}
+[data-look=soft] .laybar{padding:2px 10px 6px}
+[data-look=soft] .ask{margin:6px 6px 0;border-radius:8px;border:none}
+[data-look=soft] .band{margin:2px 10px 6px;border-radius:10px;border:none}
+[data-look=soft] .win button,[data-look=soft] button{border-radius:999px}
+
+/* ===== look 3: Pro (dense, IDE-like, status stripes) ===================== */
+.win[data-look=pro]{--r:3px;--gap:2px;--pad:2px;--hdr:24px;font-size:12px}
+[data-look=pro] .menubar{height:26px}
+[data-look=pro] .side{width:184px;padding:4px 0;gap:0}
+[data-look=pro] .ws,[data-look=pro] .lay{border-radius:0;padding:4px 10px}
+[data-look=pro] .lay{padding-left:24px}
+[data-look=pro] .lay.on{box-shadow:inset 2px 0 0 var(--accent)}
+[data-look=pro] .hdr{background:var(--strip);border-bottom:1px solid var(--edge);font-size:11.5px;padding-left:12px}
+[data-look=pro] .hdr::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--stripe,transparent)}
+[data-look=pro] .pane.focus .hdr{background:var(--active)}
+[data-look=pro] .pane.lv-working{--stripe:var(--accent)}
+[data-look=pro] .pane.lv-blocked{--stripe:var(--warn)}
+[data-look=pro] .pane.lv-error{--stripe:var(--err)}
+[data-look=pro] .pane.lv-done{--stripe:var(--ok)}
+[data-look=pro] .pane.tint-warn .hdr{background:var(--warn-soft)}
+[data-look=pro] .pane.tint-err .hdr{background:var(--err-soft)}
+[data-look=pro] .title{font:600 11.5px var(--mono)}
+[data-look=pro] .ctx{font:11px var(--mono)}
+[data-look=pro] .chip{border-radius:2px;padding:0 6px;font-size:10.5px;border:1px solid var(--c);height:17px;line-height:15px}
+[data-look=pro] .chip.l-blocked,[data-look=pro] .chip.l-error{background:var(--c);color:var(--bg)}
+[data-look=pro] .chip.l-blocked .m,[data-look=pro] .chip.l-error .m{color:var(--bg);opacity:.85}
+[data-look=pro] .rchip{border-radius:2px;font-size:10.5px}
+[data-look=pro] .sbar{font:11px var(--mono);height:24px;gap:0;padding:0}
+[data-look=pro] .pill{border-radius:0;padding:0 10px;height:100%;border-right:1px solid var(--edge);font-weight:500}
+[data-look=pro] .pill.l-blocked,[data-look=pro] .pill.l-error{background:var(--c);color:var(--bg)}
+[data-look=pro] .kbd{margin-left:8px}
+[data-look=pro] .sctx{padding-right:10px}
+[data-look=pro] .ttab{border-radius:0;min-width:120px;padding:5px 12px}
+[data-look=pro] .ttab.on{box-shadow:inset 0 2px 0 var(--accent)}
+[data-look=pro] .lchip{border-radius:2px;padding:2px 9px}
+[data-look=pro] .ask{padding:4px 10px}
+[data-look=pro] .win button,[data-look=pro] button{border-radius:2px;padding:2px 10px}
+[data-look=pro] .pop,[data-look=pro] .cm{border-radius:4px}
+[data-look=pro] .row{border-radius:0;padding:4px 10px}
+
+/* ===== menu alternatives ================================================= */
+.mi{position:relative;padding:4px 9px;border-radius:5px;cursor:default}
+.mi:hover,.mi.open{background:var(--hover)}
+.dd{position:absolute;top:calc(100% + 3px);left:0;min-width:260px;background:var(--menu);border:1px solid var(--edge);border-radius:8px;box-shadow:0 14px 40px #0009;padding:4px;z-index:35;font-weight:400;color:var(--fg)}
+.dd .it{display:flex;gap:22px;align-items:center;padding:6px 10px;border-radius:5px;cursor:pointer;white-space:nowrap}
+.dd .it:hover{background:var(--active)}
+.dd .it .k{margin-left:auto;color:var(--dim);font-size:11px}
+.dd hr{border:none;border-top:1px solid var(--edge);margin:4px 2px}
+.dd h5{font-size:10px;letter-spacing:.08em;color:var(--dim);padding:8px 10px 3px;font-weight:600}
+.dd.big{top:40px;left:8px;display:grid;grid-template-columns:1fr 1fr;gap:0 6px;width:640px}
+.burger{display:flex;align-items:center;gap:9px;padding:6px 8px;margin-bottom:6px;border-radius:6px;cursor:pointer;font-weight:650;white-space:nowrap}
+.burger:hover,.burger.open{background:var(--hover)}
+.burger .b{font-size:15px;color:var(--dim);font-weight:400}
+.tabs .burger{margin:0 6px 4px 0}
+.cc{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:5px 9px;border:1px solid var(--edge);border-radius:7px;color:var(--dim);cursor:text;background:var(--bg);white-space:nowrap}
+.cc:hover{border-color:var(--dim)}
+.cc .kbd{margin-left:auto}
+.tabs .cc{margin:0 0 5px auto;width:300px}
+.pal{position:absolute;top:60px;left:50%;transform:translateX(-50%);width:640px;background:var(--menu);border:1px solid var(--edge);border-radius:12px;box-shadow:0 24px 70px #000b;z-index:45;overflow:hidden}
+.pal input{width:100%;border:none;outline:none;background:transparent;color:var(--fg);font:14px var(--ui);padding:13px 15px;border-bottom:1px solid var(--edge)}
+.pal .list{max-height:440px;overflow:auto;padding:4px}
+.pal .pi{display:grid;grid-template-columns:84px 1fr auto;gap:10px;align-items:center;padding:7px 10px;border-radius:6px;cursor:pointer}
+.pal .pi.sel,.pal .pi:hover{background:var(--active)}
+.pal .pi .g{color:var(--dim);font-size:11px}
+.pal .pi .k{color:var(--dim);font-size:11px}
+.pal .pi .bdg{display:inline-block;margin-right:4px}
+.pal .empty{padding:14px;color:var(--dim)}
+.toast{position:absolute;left:50%;bottom:46px;transform:translateX(-50%);background:var(--menu);border:1px solid var(--edge);padding:7px 14px;border-radius:8px;box-shadow:0 10px 30px #0008;z-index:50;white-space:nowrap}
+.althint{color:var(--dim);margin-left:10px;font-size:11px}
+[data-look=soft] .pal{border-radius:16px}
+[data-look=soft] .cc{border-radius:999px}
+[data-look=pro] .pal,[data-look=pro] .dd,[data-look=pro] .cc{border-radius:3px}
+.menuinfo{color:#a6a6b6;font-size:12.5px;margin-top:8px}
+.menuinfo b{color:#e8e8f0}
+</style>
+</head>
+<body>
+
+<div class=demo>
+  <h1>wraithcairn UI polish <small>interactive prototype: three looks for the same features</small></h1>
+  <div class=ctl>
+    <div class=grp><span>Look</span><div class=seg data-key=look>
+      <button data-v=quiet>1 · Quiet</button><button data-v=soft>2 · Soft</button><button data-v=pro>3 · Pro</button></div></div>
+    <div class=grp><span>Theme</span><div class=seg data-key=theme>
+      <button data-v=mocha>Catppuccin Mocha</button><button data-v=tokyo>Tokyo Night</button><button data-v=ghlight>GitHub Light</button><button data-v=solar>Solarized Light</button></div></div>
+    <div class=grp><span>Tabs</span><div class=seg data-key=tabs><button data-v=side>Side</button><button data-v=top>Top</button></div></div>
+    <div class=grp><span>resumePrograms</span><div class=seg data-key=resumeMode><button data-v=always>always</button><button data-v=ask>ask</button></div></div>
+  </div>
+  <div class=ctl>
+    <div class=grp><span>Simulate</span>
+      <button class=act data-do=restart>⟲ Restart wraithcairn</button>
+      <button class=act data-do=redeploy>Redeploy</button>
+      <button class=act data-do=fail>Fail CI</button>
+      <button class=act data-do=block>Ask for approval</button>
+      <button class=act data-do=reset>Reset</button></div>
+  </div>
+  <div class=ctl>
+    <div class=grp><span>Menu</span><div class=seg data-key=menuMode>
+      <button data-v=classic>A · Menu bar</button><button data-v=burger>B · One menu button</button><button data-v=palette>C · Command palette</button><button data-v=alt>D · Alt shows menu</button></div></div>
+  </div>
+  <div class=menuinfo id=menuinfo></div>
+  <div class=tips>Try: click a <b>status pill</b> in the bottom bar · <b>Ctrl+Shift+J</b> jumps to the next pane that needs you ·
+    focus <b>terraform</b> and press <b>y</b> (or <b>n</b>) · press any key in a pane showing ✓ or ✗ to acknowledge it ·
+    <b>right-click</b> a pane header · <b>Alt+1..3</b> switches layouts · hover the ⟲ icon and the right side of the status bar.</div>
+</div>
+
+<div id=app></div>
+
+<div class=lookinfo>
+  <div data-look=quiet><b>1 · Quiet</b>Minimal, editor-like (Zed, Linear). Hairline borders, everything on the terminal background, status as small colored dots
+    with plain text. Color appears only where something needs you. Lowest visual noise.</div>
+  <div data-look=soft><b>2 · Soft</b>Floating rounded cards on a slightly deeper backdrop (macOS, Warp). Generous spacing, tinted pill chips, a soft glow
+    around panes that need you. Friendliest and most "app-like".</div>
+  <div data-look=pro><b>3 · Pro</b>Dense and crisp (JetBrains, tmux). Small radii, 2px gutters, a colored status stripe on each header,
+    solid tags for blocked and failed, segmented monospace status bar. Most terminal space.</div>
+</div>
+
+<script>
+// ===== theme -> UI palette (same rules as UiPalette.cs) =====================
+const THEMES = {
+  mocha:  {bg:'#1e1e2e', fg:'#cdd6f4', red:'#f38ba8', green:'#a6e3a1', yellow:'#f9e2af', blue:'#89b4fa'},
+  tokyo:  {bg:'#1a1b26', fg:'#c0caf5', red:'#f7768e', green:'#9ece6a', yellow:'#e0af68', blue:'#7aa2f7'},
+  ghlight:{bg:'#ffffff', fg:'#1f2328', red:'#cf222e', green:'#116329', yellow:'#4d2d00', blue:'#0969da'},
+  solar:  {bg:'#fdf6e3', fg:'#586e75', red:'#dc322f', green:'#859900', yellow:'#b58900', blue:'#268bd2'},
+};
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const hex = a => '#' + a.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+const mix = (a, b, t) => { const x = rgb(a), y = rgb(b); return hex(x.map((v, i) => v + (y[i] - v) * t)); };
+const lum = h => { const [r, g, b] = rgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+function readable(c, bg, fg) { let o = c; for (let s = 1; s <= 10 && contrast(o, bg) < 3; s++) o = mix(c, fg, s * 0.1); return o; }
+function palette(t) {
+  const light = lum(t.bg) >= 0.5, shade = light ? '#000000' : '#ffffff';
+  const accent = readable(t.blue, t.bg, t.fg), warn = readable(t.yellow, t.bg, t.fg), err = readable(t.red, t.bg, t.fg), ok = readable(t.green, t.bg, t.fg);
+  const soft = c => mix(t.bg, c, light ? 0.13 : 0.2);
+  return {
+    bg: t.bg, fg: t.fg, dim: mix(t.fg, t.bg, 0.45), edge: mix(t.bg, shade, light ? 0.13 : 0.11),
+    strip: mix(t.bg, shade, light ? 0.035 : 0.03), hover: mix(t.bg, shade, light ? 0.06 : 0.07),
+    active: mix(t.bg, accent, light ? 0.14 : 0.24), menu: light ? mix(t.bg, '#000000', 0.03) : mix(t.bg, '#000000', 0.18),
+    deep: light ? mix(t.bg, '#000000', 0.06) : mix(t.bg, '#000000', 0.32),
+    accent, warn, err, ok, 'accent-soft': soft(accent), 'warn-soft': soft(warn), 'err-soft': soft(err), 'ok-soft': soft(ok),
+  };
+}
+
+// ===== model ================================================================
+const LV = {none: 0, idle: 1, done: 2, working: 3, error: 4, blocked: 5};
+const GLYPH = {blocked: '‖', error: '✗', working: '◐', done: '✓', idle: '·'};
+const LABEL = {blocked: 'needs you', error: 'failed', working: 'working', done: 'done'};
+const GROUP = {blocked: 'NEEDS YOU', error: 'FAILED', working: 'WORKING', done: 'DONE'};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+
+let S, P, WS;
+function reset() {
+  S = {look: S?.look ?? 'soft', theme: S?.theme ?? 'mocha', tabs: S?.tabs ?? 'side', resumeMode: S?.resumeMode ?? 'always',
+       menuMode: S?.menuMode ?? 'classic', openMenu: null, altMenu: false, pal: {open: false, q: '', sel: 0}, zoom: false, fs: 12.5, toast: null,
+       ws: 0, focus: 'claude', popup: false, popSel: 0, menu: null, restoring: false};
+  P = {
+    deploy:    {title: 'deploy', cwd: '~/code/infra', rec: {state: 'working', app: 'deploy', msg: 'Pushing image', prog: 8}},
+    claude:    {title: 'claude', cwd: '~/code/wraithcairn', resumable: true, cmd: 'claude --resume 01JFQ7X2M4', rec: {state: 'working', app: 'claude', msg: 'Editing PaneHeader.cs'}},
+    nvim:      {title: 'nvim', cwd: '~/code/wraithcairn', resumable: true, cmd: 'nvim -S ~/.local/state/nvim/sessions/8f2c1d.vim', rec: null},
+    terraform: {title: 'terraform', cwd: '~/code/infra/prod', rec: {state: 'blocked', app: 'terraform', kind: 'needs approval', msg: 'Apply 3 to add, 1 to change?'}},
+    rsync:     {title: 'rsync', cwd: '~/photos', rec: {state: 'done', app: 'rsync', msg: '1,284 photos synced'}},
+    shell:     {title: 'zsh', cwd: '~', rec: null},
+    lazygit:   {title: 'lazygit', cwd: '~/code/dottie', resumable: true, cmd: 'lazygit', rec: null},
+    cargo:     {title: 'cargo', cwd: '~/code/awen', rec: {state: 'error', app: 'cargo', msg: 'error[E0308]: mismatched types'}},
+    watch:     {title: 'gh run watch', cwd: '~/code/awen', rec: {state: 'working', app: 'CI', msg: 'jobs', prog: 30}},
+    notes:     {title: 'nvim', cwd: '~/notes', resumable: true, cmd: 'nvim today.md', rec: null},
+  };
+  WS = [
+    {name: 'default', cur: 0, layouts: [
+      {name: 'status', cols: '1.15fr 1fr', rows: '1fr 1fr', panes: [['deploy'], ['claude', 'grid-row:span 2'], ['nvim']], focus: 'claude'},
+      {name: 'background', cols: '1fr 1fr', rows: '1fr', panes: [['terraform'], ['rsync']]},
+      {name: 'scratch', cols: '1fr 1fr', rows: '1fr', panes: [['shell'], ['lazygit']]}]},
+    {name: 'ci-watch', cur: 0, layouts: [{name: 'ci', cols: '1fr', rows: '1.4fr 1fr', panes: [['cargo'], ['watch']]}]},
+    {name: 'notes', cur: 0, layouts: [{name: 'main', cols: '1fr', rows: '1fr', panes: [['notes']]}]},
+  ];
+}
+reset();
+
+const ids = () => Object.keys(P);
+const where = id => { for (const [i, w] of WS.entries()) for (const [j, l] of w.layouts.entries()) if (l.panes.some(p => p[0] === id)) return {i, j, w, l}; };
+const level = p => !p.rec ? 'none' : (p.ack && ['done', 'error'].includes(p.rec.state)) ? 'none' : p.rec.state;
+const maxLv = list => list.reduce((a, b) => LV[b] > LV[a] ? b : a, 'none');
+const layLevel = l => maxLv(l.panes.map(([id]) => level(P[id])));
+const wsLevel = (w, i) => maxLv(w.layouts.filter((l, j) => !(i === S.ws && j === w.cur)).map(layLevel));
+const glyph = lv => lv === 'working' ? `<span class=spin>${GLYPH.working}</span>` : GLYPH[lv] ?? '';
+const badge = lv => LV[lv] > LV.idle ? `<span class="bdg l-${lv}" title="${LABEL[lv]}">${glyph(lv)}</span>` : '';
+const curLayout = () => WS[S.ws].layouts[WS[S.ws].cur];
+const resumedLive = p => p.resumedAt && Date.now() - p.resumedAt < 10000;
+
+// ===== commands (menu bar, menu button and palette share one list) ===========
+const GROUPS = ['Shell', 'Edit', 'View', 'Workspace', 'Pane', 'Help'];
+const THEME_KEYS = ['mocha', 'tokyo', 'ghlight', 'solar'];
+const SEP = g => ({g, sep: true});
+const CMDS = [
+  {g: 'Shell', n: 'New Layout', k: 'Ctrl+Shift+T'}, {g: 'Shell', n: 'New Window', k: 'Ctrl+Shift+N'}, SEP('Shell'),
+  {g: 'Shell', n: 'Restart wraithcairn (simulated)', run: () => restart()}, {g: 'Shell', n: 'Quit', k: 'Ctrl+Q'},
+  {g: 'Edit', n: 'Copy', k: 'Ctrl+Shift+C'}, {g: 'Edit', n: 'Paste', k: 'Ctrl+Shift+V'}, SEP('Edit'),
+  {g: 'Edit', n: 'Find…', k: 'Ctrl+Shift+F'}, {g: 'Edit', n: 'Clear Scrollback', k: 'Ctrl+Shift+K'},
+  {g: 'View', n: 'Command Palette…', k: 'Ctrl+Shift+P', run: () => openPalette()}, SEP('View'),
+  {g: 'View', n: 'Bigger Text', k: 'Ctrl+=', run: () => { S.fs = Math.min(18, S.fs + 1); }},
+  {g: 'View', n: 'Smaller Text', k: 'Ctrl+-', run: () => { S.fs = Math.max(9.5, S.fs - 1); }}, SEP('View'),
+  {g: 'View', n: 'Next Theme', run: () => { S.theme = THEME_KEYS[(THEME_KEYS.indexOf(S.theme) + 1) % THEME_KEYS.length]; }},
+  {g: 'View', n: 'Themes…'},
+  {g: 'View', n: 'Tabs on the Side', run: () => { S.tabs = 'side'; }}, {g: 'View', n: 'Tabs on Top', run: () => { S.tabs = 'top'; }},
+  {g: 'Workspace', n: 'Jump to Next That Needs You', k: 'Ctrl+Shift+J', run: () => jumpNext()}, SEP('Workspace'),
+  {g: 'Workspace', n: 'Next Workspace', k: 'Ctrl+Tab', run: () => { S.ws = (S.ws + 1) % WS.length; showLayout(); }},
+  {g: 'Workspace', n: 'Next Layout', k: 'Ctrl+PgDn', run: () => { const w = WS[S.ws]; w.cur = (w.cur + 1) % w.layouts.length; showLayout(); }},
+  SEP('Workspace'), {g: 'Workspace', n: 'New Workspace…'}, {g: 'Workspace', n: 'Open Workspace…'}, {g: 'Workspace', n: 'Rename Workspace…'},
+  {g: 'Workspace', n: 'Rename Layout…'}, {g: 'Workspace', n: 'Save Layout As…'}, {g: 'Workspace', n: 'Open Saved Layout…'},
+  {g: 'Pane', n: 'Split Right', k: 'Ctrl+Shift+O'}, {g: 'Pane', n: 'Split Down', k: 'Ctrl+Shift+E'},
+  {g: 'Pane', n: 'Zoom Pane', k: 'Ctrl+Shift+Z', run: () => { S.zoom = !S.zoom; }}, {g: 'Pane', n: 'Equalize Splits', k: 'Ctrl+Shift+='}, SEP('Pane'),
+  {g: 'Pane', n: 'Configure Pane…', k: 'Ctrl+Shift+,'}, {g: 'Pane', n: 'Restart Pane', k: 'Ctrl+Shift+R'},
+  {g: 'Pane', n: "Don't Resume This Program", run: () => { const p = P[S.focus]; if (p.cmd) p.resumable = !p.resumable; }},
+  {g: 'Pane', n: 'Voice Input', k: 'Ctrl+Shift+I'}, SEP('Pane'), {g: 'Pane', n: 'Close Pane', k: 'Ctrl+Shift+W'},
+  {g: 'Help', n: 'Quick Start'}, {g: 'Help', n: 'Guides'}, {g: 'Help', n: 'Keyboard Shortcuts'}, SEP('Help'),
+  {g: 'Help', n: 'Check for Updates…'}, {g: 'Help', n: 'About wraithcairn'},
+];
+const MENU_INFO = {
+  classic: '<b>A · Menu bar.</b> Today\'s bar, regrouped: Workspaces and Layouts merge into one <b>Workspace</b> menu (their lists now live in the strip), and Configure Pane moves to Ctrl+Shift+, so Ctrl+Shift+P can open the palette. Familiar, always visible, costs a 30px row.',
+  burger: '<b>B · One menu button.</b> No menu bar: a ☰ button at the top of the strip opens every group in one panel. Gives the 30px row back to the terminal, still discoverable by mouse. Common in browsers and modern terminals.',
+  palette: '<b>C · Command palette.</b> No menu bar: a search box at the top of the strip (or Ctrl+Shift+P anywhere) finds any command, workspace, layout or pane, with its status. Fastest by keyboard; the shortcut is shown next to each command so you learn them.',
+  alt: '<b>D · Alt shows the menu.</b> The classic bar, hidden until you tap Alt (like Firefox or Windows apps). Full terminal height, menus still there when you want them; harder to discover.',
+};
+function cmdList() {
+  const go = [];
+  WS.forEach((w, i) => {
+    go.push({g: 'Go to', n: `Workspace  ${w.name}`, b: wsLevel(w, -1), run: () => { S.ws = i; showLayout(); }});
+    w.layouts.forEach((l, j) => go.push({g: 'Go to', n: `Layout  ${w.name} › ${l.name}`, b: layLevel(l), run: () => { S.ws = i; w.cur = j; showLayout(); }}));
+  });
+  ids().forEach(id => { const {w, l} = where(id); go.push({g: 'Go to', n: `Pane  ${w.name} › ${l.name} › ${P[id].title}`, b: level(P[id]), run: () => jump(id)}); });
+  return CMDS.filter(c => !c.sep).concat(go);
+}
+function score(q, t) {
+  q = q.toLowerCase().trim(); t = t.toLowerCase(); if (!q) return 1;
+  const i = t.indexOf(q); if (i >= 0) return 1000 - i;
+  let k = 0; for (const ch of t) { if (ch === q[k]) k++; if (k === q.length) return 10; } return -1;
+}
+function palItems() {
+  const list = cmdList();
+  if (!S.pal.q.trim()) return list.filter(c => c.g !== 'Go to' || LV[c.b] > LV.done).slice(0, 14);
+  return list.map(c => ({c, s: score(S.pal.q, c.g + ' ' + c.n)})).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 14).map(x => x.c);
+}
+function palListHtml() {
+  const items = palItems(); S.pal.sel = Math.min(S.pal.sel, Math.max(0, items.length - 1));
+  return items.length ? items.map((c, k) => `<div class="pi ${k === S.pal.sel ? 'sel' : ''}" data-act=palrun data-k=${k}><span class=g>${c.g}</span><span>${badge(c.b ?? 'none')}${esc(c.n)}</span><span class=k>${c.k ?? ''}</span></div>`).join('')
+    : '<div class=empty>No matching command</div>';
+}
+function openPalette() { S.pal = {open: true, q: '', sel: 0}; S.openMenu = null; S.altMenu = false; S.popup = false; }
+function runCmd(c) {
+  S.openMenu = null; S.pal.open = false; S.altMenu = false;
+  if (c.run) c.run(); else toast(`${c.n}${c.k ? '   ' + c.k : ''}   (not simulated)`);
+}
+function toast(t) { S.toast = t; const at = S.toastAt = Date.now(); setTimeout(() => { if (S.toastAt === at) { S.toast = null; render(); } }, 1800); }
+function ddItems(g) {
+  return CMDS.map((c, i) => [c, i]).filter(([c]) => c.g === g)
+    .map(([c, i]) => c.sep ? '<hr>' : `<div class=it data-act=cmd data-i=${i}><span>${c.n}</span><span class=k>${c.k ?? ''}</span></div>`).join('');
+}
+function menuBarHtml() {
+  if (!(S.menuMode === 'classic' || (S.menuMode === 'alt' && S.altMenu))) return '';
+  return `<div class=menubar>${GROUPS.map(g => `<span class="mi ${S.openMenu === g ? 'open' : ''}" data-act=menu data-m="${g}">${g}${S.openMenu === g ? `<div class=dd>${ddItems(g)}</div>` : ''}</span>`).join('')}` +
+    `${S.menuMode === 'alt' ? '<span class=althint>tap Alt again to hide</span>' : ''}</div>`;
+}
+function stripTopHtml() {
+  if (S.menuMode === 'burger') return `<div class="burger ${S.openMenu === 'ALL' ? 'open' : ''}" data-act=burger><span class=b>☰</span>wraithcairn</div>`;
+  if (S.menuMode === 'palette') return `<div class=cc data-act=cc>⌕ Search commands <span class=kbd>Ctrl+Shift+P</span></div>`;
+  return '';
+}
+function overlaysHtml() {
+  const big = S.openMenu === 'ALL' ? `<div class="dd big">${GROUPS.map(g => `<div><h5>${g.toUpperCase()}</h5>${ddItems(g)}</div>`).join('')}</div>` : '';
+  const pal = S.pal.open ? `<div class=pal><input placeholder="Type a command, workspace, layout or pane…" spellcheck=false><div class=list>${palListHtml()}</div></div>` : '';
+  return big + pal + (S.toast ? `<div class=toast>${esc(S.toast)}</div>` : '');
+}
+
+// ===== terminal text ========================================================
+const PR = cwd => `<span class=pc>${cwd}</span> <span class=pa>❯</span> `;
+const CUR = '<span class=cur> </span>';
+const bar = n => { const k = Math.round(n / 5); return `<span class=ac>${'█'.repeat(k)}</span><span class=d>${'░'.repeat(20 - k)}</span>`; };
+const TERM = {
+  deploy: p => { const n = Math.min(100, Math.round(p.rec?.prog ?? 100)), done = p.rec?.state === 'done';
+    return PR('~/code/infra') + 'scripts/deploy.sh v2.4.1\n<span class=d># Deploying v2.4.1 to 3 regions</span>\n\n' +
+      `  us-east    ${done ? '<span class=ok>✓ live</span>' : 'pushing image  ' + bar(n) + ` ${n}%`}\n` +
+      `  eu-west    ${done ? '<span class=ok>✓ live</span>' : n > 60 ? 'rolling out' : 'queued'}\n` +
+      `  ap-south   ${done ? '<span class=ok>✓ live</span>' : 'queued'}\n` + (done ? '\n<span class=ok>Deployed v2.4.1 in 1m 12s</span>\n' + PR('~/code/infra') + CUR : ''); },
+  claude: () => '<span class=d>╭─ claude · ~/code/wraithcairn ─────────────────────╮</span>\n\n<span class=ac>&gt;</span> make the pane header show a status chip on the right\n\n' +
+    '<span class=ok>●</span> Read PaneHeader.cs (212 lines)\n<span class=ok>●</span> Read ProgramStatusView.cs\n<span class=ac>●</span> Editing PaneHeader.cs  <span class=ok>+42</span> <span class=er>−11</span>\n\n' +
+    '  <span class=d>│</span> private readonly Border _chip;\n  <span class=d>│</span> private readonly Border _progress;\n\n<span class=ac>✻ Thinking…</span> <span class=d>(esc to interrupt)</span>',
+  nvim: () => ['<span class=d> 41</span>  public void SetStatus(StatusSummary summary)', '<span class=d> 42</span>  {', '<span class=d> 43</span>      StatusLevel = summary.Level;',
+    '<span class=d> 44</span>      _chip.IsVisible = summary.IsNotable;', '<span class=d> 45</span>      _chipText.Text = summary.Text;', '<span class=d> 46</span>      _chip.Background = Palette.Tint(summary.Color);',
+    '<span class=d> 47</span>  }', '<span class=d>  ~</span>', '<span class=d>  ~</span>', '', '<span class=ac> NORMAL </span> PaneHeader.cs                     <span class=d>utf-8  cs  44:9</span>'].join('\n'),
+  terraform: p => { const st = p.rec?.state;
+    let t = PR('~/code/infra/prod') + 'terraform apply\n\nTerraform will perform the following actions:\n\n  <span class=ok>+</span> aws_s3_bucket.logs\n  <span class=ok>+</span> aws_iam_role.ci\n  <span class=ok>+</span> aws_iam_policy.ci\n  <span class=wa>~</span> aws_lambda_function.api\n\nPlan: 3 to add, 1 to change, 0 to destroy.\n\nDo you want to perform these actions? [y/N] ';
+    if (st === 'blocked') return t + CUR;
+    if (p.answer === 'n') return t + 'n\n\n<span class=er>Error: Apply cancelled.</span>\n' + PR('~/code/infra/prod') + CUR;
+    const n = Math.round(p.rec?.prog ?? 100);
+    t += 'y\n\n';
+    ['aws_s3_bucket.logs', 'aws_iam_role.ci', 'aws_iam_policy.ci', 'aws_lambda_function.api'].forEach((r, i) => { if (n > i * 25) t += `${r}: ${n >= (i + 1) * 25 ? '<span class=ok>Creation complete</span>' : 'Creating...'}\n`; });
+    return st === 'done' ? t + '\n<span class=ok>Apply complete! Resources: 3 added, 1 changed, 0 destroyed.</span>\n' + PR('~/code/infra/prod') + CUR : t; },
+  rsync: () => PR('~/photos') + 'rsync -a --info=progress2 ./ nas:/photos/\n   2.31G 100%   48.2MB/s    0:00:47 (xfr#1284, to-chk=0/1284)\n\n<span class=ok>sent 2.31G bytes  received 24.7K bytes</span>\n' + PR('~/photos') + CUR,
+  shell: () => PR('~') + CUR,
+  lazygit: () => '<span class=ac>┌ Status ──────────┐</span><span class=d>┌ Unstaged ─────────────────────┐</span>\n<span class=ac>│</span> dottie → main ✓  <span class=ac>│</span><span class=d>│</span>  M dotfiles/zsh/.zshrc        <span class=d>│</span>\n<span class=ac>└──────────────────┘</span><span class=d>│</span>  M dottie.yaml                <span class=d>│</span>\n<span class=d>┌ Branches ────────┐└───────────────────────────────┘</span>\n<span class=d>│</span> * main           <span class=d>│</span>\n<span class=d>└──────────────────┘</span>',
+  cargo: p => PR('~/code/awen') + 'cargo build\n   Compiling awen v0.3.1 (~/code/awen)\n<span class=er>error[E0308]</span>: mismatched types\n  <span class=ac>--&gt;</span> src/render.rs:88:23\n   <span class=ac>|</span>\n88 <span class=ac>|</span>     let width: u16 = cols * scale;\n   <span class=ac>|</span>                <span class=er>^^^^^^^^^^^^^ expected `u16`, found `f32`</span>\n\n<span class=er>error</span>: could not compile `awen` due to 1 previous error\n' + PR('~/code/awen') + CUR,
+  watch: p => { const n = Math.round(p.rec?.prog ?? 100); const jobs = ['lint', 'test (ubuntu)', 'test (macos)', 'test (windows)', 'release'];
+    return PR('~/code/awen') + 'gh run watch\n<span class=d>Refreshing run status every 3 seconds.</span>\n\n' + jobs.map((j, i) => `  ${n >= (i + 1) * 20 ? '<span class=ok>✓</span>' : n >= i * 20 ? '<span class=ac>*</span>' : '<span class=d>·</span>'} ${j}`).join('\n'); },
+  notes: () => '<span class=ac># 2026-12-17</span>\n\n- [x] OSC 7501 / 7577 merged\n- [ ] pick a look for the UI polish\n- [ ] soccer: leave 8:10 for field 4\n\n<span class=d>~</span>\n<span class=d>~</span>',
+};
+function termHtml(id) { const p = P[id]; return p.ask || p.skipped ? PR(p.cwd) + CUR : TERM[id](p); }
+
+// ===== render ===============================================================
+function chipHtml(id, p, lv) {
+  const r = p.rec, label = r.app + (lv === 'blocked' ? ' ' + r.kind : '');
+  const msg = (r.msg ?? '') + (lv === 'working' && r.prog != null ? ` ${Math.round(r.prog)}%` : '');
+  return `<span class="chip l-${lv}" title="${esc(label + ' · ' + msg)}"><span class=g>${glyph(lv)}</span><b>${esc(label)}</b>${msg ? `<span class=m data-msg=${id}>· ${esc(msg)}</span>` : ''}</span>`;
+}
+function paneHtml([id, style], multi) {
+  const p = P[id], lv = level(p), focus = S.focus === id;
+  const cls = ['pane', `lv-${lv}`, focus && multi ? 'focus' : '', focus ? 'has-focus' : '', lv === 'blocked' ? 'tint-warn' : '', lv === 'error' ? 'tint-err' : '',
+    p.flashAt && Date.now() - p.flashAt < 900 ? 'flash' : ''].join(' ');
+  const ico = p.resumable ? `<span class=ico title="Comes back after a restart (OSC 7577): ${esc(p.cmd)}">⟲</span>` : '';
+  const resumed = resumedLive(p) ? `<span class=rchip style="animation-delay:-${Date.now() - p.resumedAt}ms">↻ resumed</span>` : '';
+  const chip = LV[lv] > LV.idle ? chipHtml(id, p, lv) : '';
+  const prog = lv === 'working' && p.rec.prog != null ? `<div class=prog data-prog=${id} style="width:${p.rec.prog}%"></div>` : '';
+  const ask = p.ask ? `<div class=ask><span class=ai>⟲</span><span>Resume</span><code>${esc(p.cmd)}</code><span class=in>in ${p.cwd}</span><span class=sp></span>` +
+    `<button class=primary data-act=resume data-id=${id}>Resume</button><button data-act=skip data-id=${id}>Skip</button></div>` : '';
+  return `<div class="${cls}" style="${style ?? ''}" data-act=pane data-id=${id}>` +
+    `<div class=hdr data-act=pane data-id=${id}><span class=grip>⠿</span><span class=title>${p.title}</span><span class=ctx>${p.cwd}</span><span class=chips>${ico}${resumed}${chip}</span>${prog}</div>` +
+    `${ask}<div class=term data-term=${id}>${termHtml(id)}</div></div>`;
+}
+function sideHtml() {
+  return `<div class=side>${stripTopHtml()}${WS.map((w, i) => {
+    const open = i === S.ws, nested = open && w.layouts.length > 1;
+    let h = `<div class="ws ${open ? 'open' : ''}" data-act=ws data-i=${i}><span class=tw>${nested ? '▾' : '▸'}</span><span class=nm>${w.name}</span>${nested ? '' : badge(wsLevel(w, i))}</div>`;
+    if (nested) h += w.layouts.map((l, j) => `<div class="lay ${j === w.cur ? 'on' : ''}" data-act=lay data-i=${j}><span class=nm>${l.name}</span><span class=key>Alt+${j + 1}</span>${badge(layLevel(l))}</div>`).join('');
+    return h; }).join('')}<div class=add>+ New workspace</div></div>`;
+}
+function topHtml() {
+  const w = WS[S.ws];
+  return `<div class=tabs>${S.menuMode === 'burger' ? stripTopHtml() : ''}${WS.map((x, i) => `<div class="ttab ${i === S.ws ? 'on' : ''}" data-act=ws data-i=${i}><span class=nm>${x.name}</span>${badge(wsLevel(x, i))}</div>`).join('')}<div class=add>+</div>${S.menuMode === 'palette' ? stripTopHtml() : ''}</div>` +
+    (w.layouts.length > 1 ? `<div class=laybar><span class=lbl>LAYOUTS</span>${w.layouts.map((l, j) => `<div class="lchip ${j === w.cur ? 'on' : ''}" data-act=lay data-i=${j}>${l.name}${badge(layLevel(l))}</div>`).join('')}</div>` : '');
+}
+function attention(withWorking) {
+  return ids().filter(id => ['blocked', 'error', 'done'].concat(withWorking ? ['working'] : []).includes(level(P[id])))
+    .sort((a, b) => LV[level(P[b])] - LV[level(P[a])]);
+}
+function statusHtml() {
+  const counts = {blocked: 0, error: 0, working: 0, done: 0};
+  ids().forEach(id => { const l = level(P[id]); if (l in counts) counts[l]++; });
+  const pills = Object.keys(counts).filter(k => counts[k]).map(k => `<span class="pill l-${k}" data-act=pop><span class=g>${glyph(k)}</span>${counts[k]} ${LABEL[k]}</span>`).join('');
+  const asks = ids().filter(id => P[id].ask).length;
+  const askPill = asks ? `<span class="pill l-working" data-act=pop><span class=g>⟲</span>${asks} to resume</span>` : '';
+  const hint = counts.blocked + counts.error + counts.done ? `<span class=kbd title="Jump to the next pane that needs you">Ctrl+Shift+J</span>` : '';
+  const w = WS[S.ws], l = curLayout(), f = P[S.focus];
+  const tip = `libghostty-vt · zsh + shell integration\nworkspace: ~/.config/wraithcairn/workspaces/${w.name}.json\nruns: ${f?.cmd ?? 'login shell'}`;
+  const left = pills || askPill ? `<span class=seggrp>${pills}${askPill}</span>${hint}` : '<span class=seggrp><span class=calm>✓ all quiet</span></span>';
+  const ctx = `<span>${f?.cwd ?? '~'}</span><span>${l.panes.length} pane${l.panes.length > 1 ? 's' : ''}</span><span>${w.name}&nbsp;›&nbsp;<b>${l.name}</b></span>`;
+  return `<div class=sbar>${left}<span class=sctx title="${esc(tip)}">${ctx}</span></div>`;
+}
+function popHtml() {
+  if (!S.popup) return '';
+  const list = attention(true); let h = '', last = '';
+  S.popSel = Math.min(S.popSel, Math.max(0, list.length - 1));
+  list.forEach((id, k) => {
+    const p = P[id], lv = level(p), {w, l} = where(id);
+    if (lv !== last) { h += `<h4>${GROUP[lv]}</h4>`; last = lv; }
+    const msg = lv === 'blocked' ? `${p.rec.kind}: ${p.rec.msg}` : p.rec.msg + (p.rec.prog != null && lv === 'working' ? ` · ${Math.round(p.rec.prog)}%` : '');
+    h += `<div class="row ${k === S.popSel ? 'sel' : ''}" data-act=jump data-id=${id}><span class="bdg l-${lv}">${glyph(lv)}</span><span class=path>${w.name} › ${l.name} › <b>${p.title}</b></span><span class=msg>${esc(msg)}</span>${k === S.popSel ? '<span class=kbd>Enter</span>' : '<span></span>'}</div>`;
+  });
+  return `<div class=pop>${h || '<h4>NOTHING NEEDS YOU</h4>'}<div class=foot>↑↓ select · Enter jump · Esc close · Ctrl+Shift+J cycles without opening this list</div></div>`;
+}
+function menuHtml() {
+  if (!S.menu) return '';
+  const p = P[S.menu.id];
+  return `<div class=cm style="left:${S.menu.x}px;top:${S.menu.y}px">` +
+    `<div data-act=m-resume data-id=${S.menu.id}>${p.resumable ? "⟲  Don't resume this program" : '⟲  Resume this program after a restart'}</div>` +
+    (p.rec ? `<div data-act=m-clear data-id=${S.menu.id}>Clear status</div>` : '') +
+    `<hr><div>Configure Pane…</div><div>Restart Pane</div><div>Split Right</div><div>Split Down</div></div>`;
+}
+function render() {
+  const pal = palette(THEMES[S.theme]), w = WS[S.ws], l = curLayout();
+  const vars = Object.entries(pal).map(([k, v]) => `--${k}:${v}`).join(';');
+  const asks = ids().filter(id => P[id].ask);
+  const band = asks.length >= 2 ? `<div class=band><span class=ai>⟲</span><span><b>${asks.length} programs</b> were running when wraithcairn closed</span><span class=sp></span>` +
+    `<button class=primary data-act=resumeall>Resume all</button><button data-act=skipall>Skip all</button></div>` : '';
+  const shown = S.zoom ? l.panes.filter(x => x[0] === S.focus).map(x => [x[0]]) : l.panes;
+  const panes = S.zoom && shown.length
+    ? `<div class=panes style="grid-template-columns:1fr;grid-template-rows:1fr">${shown.map(x => paneHtml(x, false)).join('')}</div>`
+    : `<div class=panes style="grid-template-columns:${l.cols};grid-template-rows:${l.rows}">${l.panes.map(x => paneHtml(x, l.panes.length > 1)).join('')}</div>`;
+  const body = S.tabs === 'side' ? `<div class=body>${sideHtml()}${panes}</div>` : `<div class="body col">${topHtml()}${panes}</div>`;
+  document.getElementById('app').innerHTML =
+    `<div class=win data-look=${S.look} style="${vars};--fs:${S.fs}px">${menuBarHtml()}` +
+    `${band}${body}${statusHtml()}${popHtml()}${menuHtml()}${overlaysHtml()}${S.restoring ? '<div class=restoring><span>Restoring workspace…</span></div>' : ''}</div>`;
+  document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', S[seg.dataset.key] === b.dataset.v)));
+  document.querySelectorAll('.lookinfo div').forEach(d => d.classList.toggle('on', d.dataset.look === S.look));
+  document.getElementById('menuinfo').innerHTML = MENU_INFO[S.menuMode];
+  if (S.pal.open) {
+    const input = document.querySelector('.pal input');
+    input.value = S.pal.q; input.focus(); input.setSelectionRange(S.pal.q.length, S.pal.q.length);
+    input.addEventListener('input', () => { S.pal.q = input.value; S.pal.sel = 0; document.querySelector('.pal .list').innerHTML = palListHtml(); });
+  }
+}
+
+// ===== actions ==============================================================
+function jump(id) {
+  const {i, j, l} = where(id);
+  S.ws = i; WS[i].cur = j; l.focus = id; S.focus = id; S.popup = false; P[id].flashAt = Date.now();
+}
+function showLayout() { const l = curLayout(); S.focus = l.focus && l.panes.some(p => p[0] === l.focus) ? l.focus : l.panes[0][0]; }
+function jumpNext() {
+  const list = attention(false); if (!list.length) return;
+  jump(list[(list.indexOf(S.focus) + 1) % list.length]);
+}
+function resumeOne(id) { const p = P[id]; p.ask = false; p.skipped = false; p.resumedAt = Date.now(); }
+function restart() {
+  S.restoring = true; S.popup = false; S.menu = null; render();
+  setTimeout(() => {
+    S.restoring = false;
+    ids().forEach(id => { const p = P[id]; if (!p.resumable) return;
+      if (S.resumeMode === 'ask') { p.ask = true; p.resumedAt = 0; } else resumeOne(id); });
+    render();
+  }, 800);
+}
+
+document.getElementById('app').addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'), act = t?.dataset.act, id = t?.dataset.id;
+  if (!t && e.target.closest('.pal')) return; // typing area of the palette
+  if (act !== 'menu' && act !== 'burger') S.openMenu = null;
+  if (S.menuMode === 'alt' && act !== 'menu' && act !== 'cmd') S.altMenu = false;
+  if (act !== 'palrun' && act !== 'cc') S.pal.open = false;
+  const keepPopup = act === 'pop' || act === 'jump';
+  if (!keepPopup) S.popup = false;
+  S.menu = null;
+  switch (act) {
+    case 'ws': S.ws = +t.dataset.i; showLayout(); break;
+    case 'menu': S.openMenu = S.openMenu === t.dataset.m ? null : t.dataset.m; break;
+    case 'burger': S.openMenu = S.openMenu === 'ALL' ? null : 'ALL'; break;
+    case 'cmd': runCmd(CMDS[+t.dataset.i]); break;
+    case 'cc': openPalette(); break;
+    case 'palrun': { const c = palItems()[+t.dataset.k]; if (c) runCmd(c); break; }
+    case 'lay': WS[S.ws].cur = +t.dataset.i; showLayout(); break;
+    case 'pane': S.focus = id; curLayout().focus = id; break;
+    case 'pop': S.popup = !S.popup; S.popSel = 0; break;
+    case 'jump': jump(id); break;
+    case 'resume': resumeOne(id); S.focus = id; break;
+    case 'skip': P[id].ask = false; P[id].skipped = true; S.focus = id; break;
+    case 'resumeall': ids().filter(x => P[x].ask).forEach(resumeOne); break;
+    case 'skipall': ids().filter(x => P[x].ask).forEach(x => { P[x].ask = false; P[x].skipped = true; }); break;
+    case 'm-resume': P[id].resumable = !P[id].resumable; break;
+    case 'm-clear': P[id].rec = null; break;
+  }
+  render();
+});
+document.getElementById('app').addEventListener('contextmenu', e => {
+  const t = e.target.closest('.hdr,.pane'); if (!t) return;
+  e.preventDefault();
+  const r = document.querySelector('.win').getBoundingClientRect();
+  S.menu = {id: t.dataset.id, x: Math.min(e.clientX - r.left, r.width - 260), y: e.clientY - r.top};
+  S.focus = t.dataset.id; S.popup = false; render();
+});
+document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; S[seg.dataset.key] = b.dataset.v; render(); b.blur(); }));
+document.querySelectorAll('.lookinfo div').forEach(d => d.addEventListener('click', () => { S.look = d.dataset.look; render(); }));
+document.querySelectorAll('[data-do]').forEach(b => b.addEventListener('click', () => {
+  const k = b.dataset.do; b.blur();
+  if (k === 'restart') return restart();
+  if (k === 'reset') reset();
+  if (k === 'redeploy') { P.deploy.rec = {state: 'working', app: 'deploy', msg: 'Pushing image', prog: 0}; P.deploy.ack = false; }
+  if (k === 'fail') { P.cargo.rec = {state: 'error', app: 'cargo', msg: 'error[E0308]: mismatched types'}; P.cargo.ack = false;
+    P.watch.rec = {state: 'error', app: 'CI', msg: 'test (windows) failed'}; P.watch.ack = false; }
+  if (k === 'block') { P.terraform.rec = {state: 'blocked', app: 'terraform', kind: 'needs approval', msg: 'Apply 3 to add, 1 to change?'}; P.terraform.answer = null; P.terraform.ack = false; }
+  render();
+}));
+document.getElementById('app').addEventListener('mouseover', e => {
+  const mi = e.target.closest('.mi');
+  if (mi && S.openMenu && S.openMenu !== 'ALL' && S.openMenu !== mi.dataset.m) { S.openMenu = mi.dataset.m; render(); }
+});
+// Alt alone (pressed and released with nothing else) toggles the hidden menu bar in mode D.
+document.addEventListener('keydown', e => { S.altArmed = e.key === 'Alt'; }, true);
+document.addEventListener('keyup', e => {
+  if (e.key === 'Alt' && S.altArmed && S.menuMode === 'alt') { e.preventDefault(); S.altMenu = !S.altMenu; S.openMenu = null; render(); }
+  S.altArmed = false;
+});
+document.addEventListener('keydown', e => {
+  if (S.pal.open) {
+    const items = palItems(), n = Math.max(1, items.length);
+    if (e.key === 'ArrowDown') S.pal.sel = (S.pal.sel + 1) % n;
+    else if (e.key === 'ArrowUp') S.pal.sel = (S.pal.sel - 1 + n) % n;
+    else if (e.key === 'Enter') { if (items[S.pal.sel]) runCmd(items[S.pal.sel]); e.preventDefault(); render(); return; }
+    else if (e.key === 'Escape') { S.pal.open = false; render(); return; }
+    else return; // typing goes to the input
+    e.preventDefault(); document.querySelector('.pal .list').innerHTML = palListHtml(); return;
+  }
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openPalette(); render(); return; }
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); S.zoom = !S.zoom; render(); return; }
+  if (e.key === 'Escape' && (S.openMenu || S.altMenu)) { S.openMenu = null; S.altMenu = false; render(); return; }
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); jumpNext(); render(); return; }
+  if (S.popup) {
+    const n = attention(true).length;
+    if (e.key === 'ArrowDown') S.popSel = (S.popSel + 1) % Math.max(1, n);
+    else if (e.key === 'ArrowUp') S.popSel = (S.popSel - 1 + n) % Math.max(1, n);
+    else if (e.key === 'Enter' && n) jump(attention(true)[S.popSel]);
+    else if (e.key === 'Escape') S.popup = false;
+    else return;
+    e.preventDefault(); render(); return;
+  }
+  if (e.key === 'Escape' && S.menu) { S.menu = null; render(); return; }
+  if (e.altKey && /^[1-9]$/.test(e.key)) { const j = +e.key - 1; if (j < WS[S.ws].layouts.length) { WS[S.ws].cur = j; showLayout(); render(); } e.preventDefault(); return; }
+  if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const p = P[S.focus]; if (!p?.rec) return;
+  if (p.rec.state === 'blocked' && S.focus === 'terraform' && (e.key === 'y' || e.key === 'n')) {
+    p.answer = e.key; p.ack = false;
+    p.rec = e.key === 'y' ? {state: 'working', app: 'terraform', msg: 'Applying', prog: 0} : {state: 'error', app: 'terraform', msg: 'Apply cancelled'};
+  } else if (['done', 'error'].includes(p.rec.state)) p.ack = true;
+  else return;
+  e.preventDefault(); render();
+});
+
+// ===== clock: progress, completion, fading chips ============================
+setInterval(() => {
+  let full = false;
+  const step = {deploy: 1.6, terraform: 5, watch: 1.2, claude: 0};
+  ids().forEach(id => {
+    const p = P[id], r = p.rec;
+    if (p.resumedAt && !p.resumedGone && !resumedLive(p)) { p.resumedGone = true; full = true; }
+    if (resumedLive(p)) p.resumedGone = false;
+    if (r?.state !== 'working' || r.prog == null) return;
+    r.prog = Math.min(100, r.prog + (step[id] ?? 1));
+    if (r.prog >= 100) {
+      p.ack = false; full = true;
+      p.rec = {deploy: {state: 'done', app: 'deploy', msg: 'Deployed v2.4.1'}, terraform: {state: 'done', app: 'terraform', msg: 'Apply complete'},
+               watch: {state: 'done', app: 'CI', msg: 'All 5 jobs passed'}}[id] ?? {state: 'done', app: r.app, msg: 'done'};
+      return;
+    }
+    const bar = document.querySelector(`[data-prog=${id}]`); if (bar) bar.style.width = r.prog + '%';
+    const m = document.querySelector(`[data-msg=${id}]`); if (m) m.textContent = `· ${r.msg} ${Math.round(r.prog)}%`;
+    const t = document.querySelector(`[data-term=${id}]`); if (t) t.innerHTML = termHtml(id);
+    if (S.popup) full = true;
+  });
+  if (full) render();
+}, 300);
+
+const q = new URLSearchParams(location.search);
+['look', 'theme', 'tabs', 'resumeMode'].forEach(k => { if (q.get(k)) S[k] = q.get(k); });
+// For screenshots: ?scenario=ask shows the restore-in-ask-mode state, ?popup opens the attention list.
+if (q.get('scenario') === 'ask') { S.resumeMode = 'ask'; S.ws = 0; WS[0].cur = 2; S.focus = 'lazygit'; ids().forEach(id => { if (P[id].resumable) P[id].ask = true; }); }
+if (q.has('popup')) { S.popup = true; S.popSel = 0; }
+render();
+</script>
+</body>
+</html>

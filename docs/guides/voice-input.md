@@ -9,7 +9,7 @@ Press **`Ctrl+Shift+I`** in a pane and talk. What you say is typed into
 that pane as you say it. Press **`Ctrl+Shift+I`** again to stop. On macOS
 **`Cmd+Shift+I`** works too.
 
-It also lives in **Pane → Voice Input** and in the pane's right-click menu.
+It also lives in **☰ → Pane → Voice Input** and in the pane's right-click menu.
 
 ## Private and Offline
 
@@ -144,7 +144,7 @@ loading is buffered, not lost.
 
 ## If the Shortcut Does Nothing
 
-If **Pane → Voice Input** works but `Ctrl+Shift+I` does nothing, start
+If **☰ → Pane → Voice Input** works but `Ctrl+Shift+I` does nothing, start
 wraithcairn with tracing on and press the shortcut once:
 
 ```bash

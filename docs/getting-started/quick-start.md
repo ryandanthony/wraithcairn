@@ -50,7 +50,7 @@ saved startup configuration at any time.
 
 ## Save a Layout
 
-Once you like the arrangement, open the **Layouts** menu and choose
+Once you like the arrangement, open **☰ → Workspace** and choose
 **Save Layout As…** to write the current layout to
 `layouts/NAME.json`. Use **Open Saved Layout** later (in this window or a
 fresh launch) to load it back as a new, running layout.

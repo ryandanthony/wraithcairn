@@ -49,7 +49,7 @@ The focused pane's bar is highlighted.
 ### Moving Panes
 
 Drag a pane's header bar onto another pane to **swap** them. The
-drop target is outlined while you drag, and `Esc` cancels. Each pane keeps
+drop target gets an accent ring while you drag, and `Esc` cancels. Each pane keeps
 its process, scrollback and startup settings, and split sizes stay with
 their positions, so a swap only moves where the panes are.
 
@@ -70,10 +70,13 @@ layout, the layout itself closes.
 ## Right-Click Menu
 
 Right-clicking a pane opens a context menu with the same core pane
-actions available from the keyboard or **Pane** menu:
+actions available from the keyboard or **☰ → Pane**:
 
 - **Copy** (`Ctrl+Shift+C`, enabled when text is selected)
 - **Paste** (`Ctrl+Shift+V`)
+- **⟲ Don't Resume This Program** (only when the pane's program would come
+  back after a restart, see [Program Status and Resume](/docs/guides/program-status-and-resume))
+- **Clear Status** (only when the pane shows a program status)
 - **Configure Pane…**
 - **Restart Pane**
 - **Split Right**
@@ -90,7 +93,7 @@ actions available from the keyboard or **Pane** menu:
   layouts are switched
 
 :::tip
-The **Help** menu has an **About wraithcairn...** item showing the app
+**☰ → Help** has an **About wraithcairn...** item showing the app
 icon and the current version. The same version is printed by
 [`--version`](/docs/reference/command-line).
 :::

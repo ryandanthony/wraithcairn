@@ -14,7 +14,7 @@ Browse every theme with a preview on the [Themes gallery](/theme-gallery) page.
 
 ## Picking a Theme
 
-Open **View → Themes…**:
+Open **☰ → View → Themes…**:
 
 - **Search** by name, or filter to **Dark**, **Light**, or **Downloaded**
 - **Select** a theme to preview it on every open pane right away (turn off

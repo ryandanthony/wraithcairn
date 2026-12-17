@@ -16,7 +16,7 @@ printf '{\n  "showSplash": false,\n  "useGhosttyConfig": false,\n  "resumeProgra
 abs_bin="$PWD/bin/Release/net10.0/wraithcairn"
 demo="$PWD/scripts/demo-program-resume.sh"
 label="e2e-$$"
-export XDG_CONFIG_HOME="$work" WRAITHCAIRN_CONFIG_DIR="$cfg" WRAITHCAIRN_NO_DESKTOP=1
+export XDG_CONFIG_HOME="$work" WRAITHCAIRN_CONFIG_DIR="$cfg" WRAITHCAIRN_NO_DESKTOP=1 WRAITHCAIRN_TRACE=1
 
 fail=0
 app=
@@ -44,8 +44,11 @@ expect "program ended with the terminal" "$(running "")" no
 # 3. Start again: "ask" shows a Resume bar; click Resume.
 start
 shot 2-ask-bar 0
-# The bar sits under the pane header; Resume is the left of its two buttons.
-x "click:${RESUME_X:-1106},${RESUME_Y:-77}"
+# The bar sits under the pane header; the app traces where its Resume
+# button is on screen (RESUME_X / RESUME_Y override).
+at=$(grep -o 'resume_bar button=[0-9-]*,[0-9-]*' "$work/app.log" | tail -1 | cut -d= -f2)
+echo "Resume button at ${at:-unknown}"
+x "click:${RESUME_X:-${at%,*}},${RESUME_Y:-${at#*,}}"
 sleep 3
 shot 3-resumed 0
 expect "resumed with --resumed" "$(running " --resumed")" yes

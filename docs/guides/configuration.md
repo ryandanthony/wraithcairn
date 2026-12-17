@@ -25,12 +25,12 @@ all).
 |---|---|---|---|
 | `fontFamily` | string | from Ghostty / built-in | Terminal font family. |
 | `fontSize` | number | `11` (or from Ghostty) | Terminal font size. |
-| `theme` | string or `null` | from Ghostty / built-in | A Ghostty theme name, e.g. `"GitHub Dark Dimmed"`. Set from **View → Themes…** or `--set-theme`; applied live. `null` = use Ghostty's. See [Themes](/docs/guides/themes). |
+| `theme` | string or `null` | from Ghostty / built-in | A Ghostty theme name, e.g. `"GitHub Dark Dimmed"`. Set from **☰ → View → Themes…** or `--set-theme`; applied live. `null` = use Ghostty's. See [Themes](/docs/guides/themes). |
 | `copyOnSelect` | boolean | `false` (or from Ghostty) | Copy a selection to the clipboard automatically. |
 | `restoreLayout` | boolean | `true` | Restore the open workspace tabs and their layouts on launch. `false` always starts fresh. |
 | `restoreScrollback` | boolean | `false` | Also save/replay each pane's scrollback (see below). |
 | `useGhosttyConfig` | boolean | `true` | Read `~/.config/ghostty/config` as a base layer at all. |
-| `tabPosition` | string | `"left"` | Where the [workspace tab strip](/docs/guides/workspaces) sits: `"left"`, `"right"`, `"top"`, `"bottom"` or `"hidden"`. Set from **View → Tab Position**; applied live. |
+| `tabPosition` | string | `"left"` | Where the [workspace tab strip](/docs/guides/workspaces) sits: `"left"`, `"right"`, `"top"`, `"bottom"` or `"hidden"`. The strip holds the ☰ menu button; when hidden, the button moves to the status bar. Set from **☰ → View → Tab Position**; applied live. |
 | `resumePrograms` | string | `"always"` | [Program resume](/docs/guides/program-status-and-resume) (OSC 7577) on restore: `"always"`, `"ask"` (a Resume / Skip bar per pane) or `"off"` (no `OSC7577_TOKEN`, nothing resumed). |
 | `showSplash` | boolean | `true` | Show a splash window at startup while the saved layout loads (status line plus a progress bar as panes start). |
 | `shell` | string or `null` | `$SHELL` | Explicit shell to launch, e.g. `"/usr/bin/fish"`. `null` uses `$SHELL`. |
@@ -46,7 +46,7 @@ inherited from the Ghostty layer.
 
 Setting `theme` (in either the Ghostty config or `config.json`) looks the
 name up in the usual Ghostty theme directories (user and system) plus
-`~/.config/wraithcairn/themes/`, where **View → Themes…** downloads them.
+`~/.config/wraithcairn/themes/`, where **☰ → View → Themes…** downloads them.
 So a Ghostty theme name such as `"GitHub Dark Dimmed"` just works.
 
 The theme is the one setting that applies live: change it in the Themes

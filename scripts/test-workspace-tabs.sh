@@ -29,7 +29,7 @@ cat >"$cfg/session.json" <<'JSON'
 }
 JSON
 abs_bin="$PWD/bin/Release/net10.0/wraithcairn"
-export XDG_CONFIG_HOME="$work" WRAITHCAIRN_CONFIG_DIR="$cfg" WRAITHCAIRN_NO_DESKTOP=1
+export XDG_CONFIG_HOME="$work" WRAITHCAIRN_CONFIG_DIR="$cfg" WRAITHCAIRN_NO_DESKTOP=1 WRAITHCAIRN_TRACE=1
 (cd /tmp && DISPLAY="$display" exec "$abs_bin" >"$work/app.log" 2>&1 </dev/null) &
 app=$!
 trap 'kill "$app" 2>/dev/null || true' EXIT
@@ -47,17 +47,20 @@ expect() { # label got want
   if [ "$2" = "$3" ]; then echo "ok   $1 ($2)"; else echo "FAIL $1: got $2, want $3"; fail=1; fi
 }
 
-# Left strip: tabs are 28 px rows under the 32 px menu bar.
-row() { echo $((32 + 14 + 28 * $1)); }
+# Left strip: the app traces each tab's center on screen ("x,y;x,y;...").
+tabs=$(grep -o 'TRACE strip tabs=[0-9;,-]*' "$work/app.log" | tail -1 | cut -d= -f2)
+echo "tab centers: ${tabs:-unknown}"
+col() { echo "$tabs" | tr ';' '\n' | sed -n "$(($1 + 1))p" | cut -d, -f1; }
+row() { echo "$tabs" | tr ';' '\n' | sed -n "$(($1 + 1))p" | cut -d, -f2; }
 shot 0-start 0
 
 # Click the third tab (gamma); the autosave writes the active tab.
-x "click:60,$(row 2)"
+x "click:$(col 2),$(row 2)"
 sleep 6.5
 expect "click shows tab" "$(active)" gamma
 
 # Drag gamma above alpha: the new order is saved straight away.
-x "drag:60,$(row 2),60,$(($(row 0) - 10))"
+x "drag:$(col 2),$(row 2),$(col 0),$(($(row 0) - 10))"
 sleep 1
 expect "drag reorders" "$(order)" gamma,alpha,beta
 shot 1-dragged
@@ -68,11 +71,13 @@ sleep 6.5
 expect "ctrl+tab next" "$(active)" alpha
 
 # The strip is drawn: the active tab is lighter than the empty strip below.
-python3 - "$work/1-dragged.png" <<'PY' || fail=1
+python3 - "$work/1-dragged.png" "$(col 0)" "$(row 0)" <<'PY' || fail=1
 import sys
 from PIL import Image
 img = Image.open(sys.argv[1]).convert("RGB")
-tab = img.getpixel((120, 46))
+# The active tab (gamma, now first) is lifted onto the pane color; sample
+# right of its label, left of the hover x.
+tab = img.getpixel((int(sys.argv[2]) + 40, int(sys.argv[3])))
 empty = img.getpixel((120, 600))
 ok = sum(tab) > sum(empty) + 20
 print(("ok  " if ok else "FAIL") + f" active tab highlighted (tab {tab} vs strip {empty})")

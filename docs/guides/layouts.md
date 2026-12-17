@@ -8,13 +8,14 @@ title: Layouts
 A **layout** is a named tree of split panes. Each
 [workspace](/docs/guides/workspaces) (one tab in the tab strip) can hold
 several layouts, but shows only one at a time; switching between the
-layouts of a workspace is driven from the **Layouts** menu and its
-shortcuts.
+layouts of a workspace is done in the strip (the layouts are listed under
+the shown workspace), from **☰ → Workspace**, or with the shortcuts.
 
 ## Switching Layouts
 
-- Open layouts are listed at the top of the **Layouts** menu; click one, or
-  press `Alt+1..9` to jump straight to layout *N*
+- Click a layout under the workspace in the strip (or a chip in the layout
+  bar when the strip is at the top or bottom), use **☰ → Workspace →
+  Switch Layout**, or press `Alt+1..9` to jump straight to layout *N*
 - **Next Layout** / **Previous Layout** (`Ctrl+PgDn` / `Ctrl+PgUp`) cycle
   through open layouts
 - `Ctrl+Shift+PgUp` / `Ctrl+Shift+PgDn` move the active layout up or down in

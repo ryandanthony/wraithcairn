@@ -16,7 +16,18 @@ public enum StatusLevel
 }
 
 /// <summary>What a pane, layout, or workspace tab shows for its program status.</summary>
-public sealed record StatusSummary(StatusLevel Level, string Glyph, string Text, string Tooltip, Color Color)
+/// <param name="Label">Bold part of a status chip: the program, plus "needs approval" etc. when blocked.</param>
+/// <param name="Detail">Rest of the chip: message, progress, "+N" more records.</param>
+/// <param name="Progress">0..100 while working with a known progress, else null.</param>
+public sealed record StatusSummary(
+    StatusLevel Level,
+    string Glyph,
+    string Text,
+    string Tooltip,
+    Color Color,
+    string Label = "",
+    string Detail = "",
+    byte? Progress = null)
 {
     public static readonly StatusSummary Empty = new(StatusLevel.None, string.Empty, string.Empty, string.Empty, Colors.Transparent);
 
@@ -35,14 +46,8 @@ public static class ProgramStatusView
     /// <summary>Spinner frames for working records (advanced by a window timer).</summary>
     public static readonly string[] SpinnerFrames = ["\u25d0", "\u25d3", "\u25d1", "\u25d2"];
 
-    public static Color ColorOf(StatusLevel level) => level switch
-    {
-        StatusLevel.Blocked => Color.Parse("#f9e2af"),
-        StatusLevel.Error => Color.Parse("#f38ba8"),
-        StatusLevel.Working => Color.Parse("#89b4fa"),
-        StatusLevel.Done => Color.Parse("#a6e3a1"),
-        _ => Color.Parse("#9399b2"),
-    };
+    /// <summary>Theme-derived color of a level (see <see cref="UiPalette"/>).</summary>
+    public static Color ColorOf(StatusLevel level) => UiPalette.Current.Of(level);
 
     public static StatusLevel LevelOf(TerminalProgramStatusState state) => state switch
     {
@@ -56,7 +61,7 @@ public static class ProgramStatusView
 
     public static string GlyphOf(StatusLevel level, int frame = 0) => level switch
     {
-        StatusLevel.Blocked => "\u23f8",
+        StatusLevel.Blocked => "\u2016", // ‖ (U+23F8 ⏸ renders as a color emoji in many fonts)
         StatusLevel.Error => "\u2717",
         StatusLevel.Working => SpinnerFrames[Math.Abs(frame) % SpinnerFrames.Length],
         StatusLevel.Done => "\u2713",
@@ -95,38 +100,39 @@ public static class ProgramStatusView
         return null;
     }
 
-    /// <summary>One line describing a record: "✓ brew · Upgraded 12 packages".</summary>
-    public static string Describe(TerminalProgramStatus record, IReadOnlyList<TerminalProgramStatus> all, int frame = 0)
+    /// <summary>
+    /// A record split for display: the bold label ("brew", "terraform needs
+    /// approval", "working" when nameless) and the detail ("40% · Upgrading").
+    /// </summary>
+    public static (string Label, string Detail) Parts(TerminalProgramStatus record, IReadOnlyList<TerminalProgramStatus> all)
     {
         StatusLevel level = LevelOf(record.State);
-        StringBuilder sb = new(GlyphOf(level, frame));
-        string? label = !string.IsNullOrEmpty(record.Title) ? record.Title : AppOf(record, all);
-        if (!string.IsNullOrEmpty(label))
-        {
-            sb.Append(' ').Append(ProgramStatusText.Sanitize(label));
-        }
+        string? name = !string.IsNullOrEmpty(record.Title) ? record.Title : AppOf(record, all);
+        string label = string.IsNullOrEmpty(name)
+            ? level == StatusLevel.Blocked ? KindText(record.Kind) : level.ToString().ToLowerInvariant()
+            : ProgramStatusText.Sanitize(name) + (level == StatusLevel.Blocked ? " " + KindText(record.Kind) : string.Empty);
 
-        if (level == StatusLevel.Blocked)
+        // "Pushing image 40%": message first, progress after it.
+        List<string> detail = [];
+        if (!string.IsNullOrEmpty(record.Message))
         {
-            sb.Append(' ').Append(KindText(record.Kind));
-        }
-        else if (level is StatusLevel.Working or StatusLevel.Done or StatusLevel.Error or StatusLevel.Idle
-                 && string.IsNullOrEmpty(label))
-        {
-            sb.Append(' ').Append(level.ToString().ToLowerInvariant());
+            detail.Add(ProgramStatusText.Shorten(ProgramStatusText.Sanitize(record.Message), 80));
         }
 
         if (record.Progress is byte progress && level is StatusLevel.Working or StatusLevel.Blocked)
         {
-            sb.Append(' ').Append(progress).Append('%');
+            detail.Add($"{progress}%");
         }
 
-        if (!string.IsNullOrEmpty(record.Message))
-        {
-            sb.Append(" \u00b7 ").Append(ProgramStatusText.Shorten(ProgramStatusText.Sanitize(record.Message), 80));
-        }
+        return (label, string.Join(' ', detail));
+    }
 
-        return sb.ToString();
+    /// <summary>One line describing a record: "✓ brew · Upgraded 12 packages".</summary>
+    public static string Describe(TerminalProgramStatus record, IReadOnlyList<TerminalProgramStatus> all, int frame = 0)
+    {
+        (string label, string detail) = Parts(record, all);
+        string glyph = GlyphOf(LevelOf(record.State), frame);
+        return detail.Length == 0 ? $"{glyph} {label}" : $"{glyph} {label} \u00b7 {detail}";
     }
 
     /// <summary>
@@ -162,12 +168,16 @@ public static class ProgramStatusView
         string tooltip = string.Join('\n', live.Select(r =>
             (string.IsNullOrEmpty(r.Id) ? string.Empty : $"[{ProgramStatusText.Sanitize(r.Id)}] ") + Describe(r, records, frame)));
         string text = Describe(top, records, frame);
+        (string label, string detail) = Parts(top, records);
         if (live.Count > 1)
         {
-            text += $"  (+{live.Count - 1})";
+            string more = $"+{live.Count - 1}";
+            text += $"  ({more})";
+            detail = detail.Length == 0 ? more : $"{detail}  {more}";
         }
 
-        return new StatusSummary(level, GlyphOf(level, frame), text, tooltip, ColorOf(level));
+        byte? progress = level == StatusLevel.Working ? top.Progress : null;
+        return new StatusSummary(level, GlyphOf(level, frame), text, tooltip, ColorOf(level), label, detail, progress);
     }
 
     /// <summary>Rolls several summaries (panes of a layout, layouts of a workspace) into one.</summary>

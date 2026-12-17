@@ -1,0 +1,104 @@
+/* wraithcairn UI polish mockups. Plain HTML/CSS, no build step needed to view.
+   Theme colors are CSS variables on .theme-dark / .theme-light, standing in for
+   the palette the app would derive from the terminal theme (concept F). */
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0b10;font-family:'Inter','Noto Sans','DejaVu Sans',sans-serif;font-size:12px;color:#d8d8e4;padding:24px 28px 60px}
+a{color:#89b4fa}
+.page-head{max-width:1360px;margin-bottom:18px}
+.page-head h1{font-size:22px;margin-bottom:6px}
+.page-head p{color:#a0a0b4;font-size:13px;line-height:1.5;margin-bottom:6px}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.toc a{background:#1e1e2e;border:1px solid #34344a;border-radius:6px;padding:4px 10px;text-decoration:none;font-size:12px}
+section{margin:34px 0 0}
+section h2{font-size:16px;margin-bottom:4px}
+section .why{color:#a0a0b4;font-size:12.5px;line-height:1.5;max-width:1360px;margin-bottom:12px}
+section .why b{color:#e0e0ee}
+.before{display:flex;gap:16px;flex-wrap:wrap}
+.before figure{flex:1;min-width:560px}
+.before img{width:100%;border-radius:8px;border:1px solid #34344a}
+.before figcaption{color:#a0a0b4;margin-top:4px}
+
+.theme-dark{--bg:#1e1e2e;--fg:#cdd6f4;--strip:#252536;--hover:#2b2b3f;--active:#2c3550;--edge:#34344a;--dim:#8a8fa8;--accent:#89b4fa;--warn:#f9e2af;--err:#f38ba8;--ok:#a6e3a1;--menu:#181825;--term:#1e1e2e;--prompt_bg:#a6e3a1;--prompt_fg:#1e1e2e}
+.theme-light{--bg:#ffffff;--fg:#24292f;--strip:#f3f4f6;--hover:#eef0f3;--active:#dbe7fb;--edge:#d8dce2;--dim:#6e7781;--accent:#0969da;--warn:#9a6700;--err:#cf222e;--ok:#1a7f37;--menu:#f6f8fa;--term:#ffffff;--prompt_bg:#1a7f37;--prompt_fg:#ffffff}
+
+.win{width:1360px;height:820px;background:var(--bg);color:var(--fg);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 10px 40px #000a;position:relative}
+.menu{height:30px;background:var(--menu);display:flex;align-items:center;padding:0 8px;gap:2px;border-bottom:1px solid var(--edge)}
+.menu span{padding:5px 10px;border-radius:5px}
+.main{flex:1;display:flex;min-height:0}
+
+/* A: workspace strip with nested layouts */
+.strip{width:200px;background:var(--strip);border-right:1px solid var(--edge);padding:6px 0;display:flex;flex-direction:column;gap:1px}
+.ws{display:flex;align-items:center;padding:7px 10px 7px 8px;gap:6px;font-weight:600;border-left:3px solid transparent}
+.ws.inactive{font-weight:400;color:var(--dim)}
+.ws .tw{width:12px;color:var(--dim);font-size:10px}
+.lay{display:flex;align-items:center;padding:5px 10px 5px 30px;gap:6px;color:var(--dim);border-left:3px solid transparent}
+.lay.on{background:var(--active);color:var(--fg);border-left-color:var(--accent)}
+.grow{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.badge{font-weight:700;font-size:12px}
+.add{padding:6px 12px;color:var(--dim);font-size:15px}
+
+/* panes */
+.panes{flex:1;display:grid;gap:4px;padding:4px;min-width:0}
+.pane{display:flex;flex-direction:column;border:1px solid var(--edge);border-radius:6px;overflow:hidden;background:var(--term);min-height:0;position:relative}
+.pane.focus{border-color:var(--accent)}
+.pane.warnb{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn) inset}
+.pane.errb{border-color:var(--err);box-shadow:0 0 0 1px var(--err) inset}
+
+/* B: header with status chip on the right + progress line */
+.hdr{height:28px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px;background:var(--hover);position:relative}
+.pane.focus .hdr{background:var(--active)}
+.grip{color:var(--dim)}
+.title{font-weight:600;white-space:nowrap}
+.ctx{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:30px;flex:0 3 auto}
+.chip{display:block;padding:2px 9px;border-radius:11px;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}
+.chips{margin-left:auto;display:flex;gap:6px;align-items:center;min-width:0;flex:1 1 auto;justify-content:flex-end}
+.chip.w{background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent)}
+.chip.b{background:color-mix(in srgb,var(--warn) 25%,transparent);color:var(--warn)}
+.chip.e{background:color-mix(in srgb,var(--err) 22%,transparent);color:var(--err)}
+.chip.d{background:color-mix(in srgb,var(--ok) 22%,transparent);color:var(--ok)}
+.chip.r{background:color-mix(in srgb,var(--dim) 22%,transparent);color:var(--fg);font-weight:500;flex:none}
+.chip .m{font-weight:400;opacity:.9}
+.ico{color:var(--dim);font-size:13px;flex:none}
+.prog{position:absolute;left:0;bottom:0;height:2px;background:var(--accent)}
+
+/* terminal content */
+.term{flex:1;padding:6px 10px;font-family:'JetBrainsMono Nerd Font','JetBrains Mono','DejaVu Sans Mono',monospace;font-size:12.5px;line-height:1.45;white-space:pre;overflow:hidden}
+.pr{background:var(--prompt_bg);color:var(--prompt_fg);padding:0 4px}
+.dim{color:var(--dim)} .ok{color:var(--ok)} .er{color:var(--err)} .wa{color:var(--warn)} .ac{color:var(--accent)}
+.cur{background:var(--fg);color:var(--term)}
+
+/* C + E: status bar */
+.status{height:28px;flex:none;border-top:1px solid var(--edge);background:var(--menu);display:flex;align-items:center;padding:0 8px;gap:6px}
+.pill{display:flex;align-items:center;gap:5px;padding:2px 8px;border-radius:10px;cursor:pointer}
+.pill.b{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--warn);font-weight:600}
+.pill.e{background:color-mix(in srgb,var(--err) 20%,transparent);color:var(--err);font-weight:600}
+.pill.w{color:var(--accent)} .pill.d{color:var(--ok)}
+.status .right{margin-left:auto;color:var(--dim)}
+.kbd{border:1px solid var(--edge);border-bottom-width:2px;border-radius:4px;padding:0 4px;font-size:10.5px;color:var(--dim);background:var(--bg)}
+.pop{position:absolute;left:210px;bottom:34px;width:660px;background:var(--menu);border:1px solid var(--edge);border-radius:10px;box-shadow:0 12px 40px #0009;padding:8px 0;z-index:5}
+.pop h4{font-size:10.5px;letter-spacing:.08em;color:var(--dim);padding:8px 14px 4px;font-weight:600}
+.row{display:grid;grid-template-columns:22px 240px 1fr auto;align-items:center;gap:6px;padding:6px 14px}
+.row.sel{background:var(--active)}
+.row .path{color:var(--dim)} .row .path b{color:var(--fg);font-weight:600}
+
+/* D: resume */
+.askbar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:color-mix(in srgb,var(--accent) 12%,var(--term));border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+.askbar .dim{white-space:nowrap}
+.askbar code{font-family:'JetBrainsMono Nerd Font',monospace;font-size:11.5px;background:color-mix(in srgb,var(--fg) 8%,transparent);padding:1px 6px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+.btn{padding:3px 12px;border-radius:6px;border:1px solid var(--edge);background:var(--bg);color:var(--fg);font-weight:600;font-size:11.5px;white-space:nowrap}
+.btn.p{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.banner{flex:none;display:flex;align-items:center;gap:10px;background:color-mix(in srgb,var(--accent) 14%,var(--menu));border-bottom:1px solid color-mix(in srgb,var(--accent) 40%,transparent);padding:6px 12px;font-size:12.5px}
+.banner .sp{margin-left:auto}
+
+/* variant: tabs on top + layout chip bar */
+.topstrip{display:flex;align-items:flex-end;background:var(--strip);border-bottom:1px solid var(--edge);padding:4px 6px 0;gap:2px;height:34px;flex:none}
+.ttab{display:flex;align-items:center;gap:6px;padding:6px 14px;border-radius:7px 7px 0 0;color:var(--dim);min-width:120px}
+.ttab.on{background:var(--term);color:var(--fg);font-weight:600;border:1px solid var(--edge);border-bottom-color:var(--term);margin-bottom:-1px}
+.laybar{display:flex;align-items:center;gap:4px;padding:4px 8px;background:var(--term);border-bottom:1px solid var(--edge);flex:none}
+.lchip{display:flex;align-items:center;gap:6px;padding:3px 10px;border-radius:12px;color:var(--dim);font-size:11.5px}
+.lchip.on{background:var(--active);color:var(--fg);font-weight:600}
+
+/* yellow callouts (not part of the UI) */
+.note{position:absolute;background:#ffd84d;color:#222;font-size:11.5px;font-weight:600;padding:5px 9px;border-radius:6px;box-shadow:0 3px 10px #0007;z-index:9;max-width:240px;line-height:1.35}
+.note:before{content:attr(data-n);display:inline-block;background:#222;color:#ffd84d;border-radius:9px;width:17px;height:17px;text-align:center;line-height:17px;margin-right:6px;font-size:10.5px}
+body.clean .note{display:none}
