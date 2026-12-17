@@ -744,7 +744,7 @@ public sealed partial class MainWindow
         (Color background, Color foreground) = HeaderColors(s_paintedTheme ?? Config.ResolvedTheme);
         _tabStrip.SetColors(background, foreground);
         _tabStrip.SetTabs(
-            _workspaces.Select(ws => (ws.Name, ws.Path)).ToList(),
+            _workspaces.Select(ws => (ws.Name, ws.Path, WorkspaceStatus(ws))).ToList(),
             _activeWorkspace is { } active ? _workspaces.IndexOf(active) : -1);
     }
 

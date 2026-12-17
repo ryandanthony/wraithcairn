@@ -169,7 +169,11 @@ public sealed class WorkspaceTabStrip : Border
     }
 
     /// <summary>Shows these tabs (name, tooltip) with one active.</summary>
-    public void SetTabs(IReadOnlyList<(string Name, string Tip)> tabs, int active)
+    public void SetTabs(IReadOnlyList<(string Name, string Tip)> tabs, int active) =>
+        SetTabs(tabs.Select(t => (t.Name, t.Tip, StatusSummary.Empty)).ToList(), active);
+
+    /// <summary>Sets the tabs, each with a program status badge (OSC 7501 roll-up).</summary>
+    public void SetTabs(IReadOnlyList<(string Name, string Tip, StatusSummary Status)> tabs, int active)
     {
         if (_dragging)
         {
@@ -180,11 +184,48 @@ public sealed class WorkspaceTabStrip : Border
         _names.AddRange(tabs.Select(t => t.Name));
         _tips.Clear();
         _tips.AddRange(tabs.Select(t => t.Tip));
+        _badges.Clear();
+        _badges.AddRange(tabs.Select(t => t.Status));
         _active = active;
         Rebuild();
     }
 
+    /// <summary>
+    /// Updates only the status badges (spinner frames, status changes) when
+    /// the tabs are otherwise unchanged; avoids rebuilding mid-click.
+    /// </summary>
+    public void SetBadges(IReadOnlyList<StatusSummary> badges)
+    {
+        if (badges.Count != _names.Count || _dragging)
+        {
+            return;
+        }
+
+        for (int i = 0; i < badges.Count; i++)
+        {
+            _badges[i] = badges[i];
+            if (_tabs.ElementAtOrDefault(i)?.Tag is TextBlock badge)
+            {
+                ApplyBadge(badge, _tabs[i], i);
+            }
+        }
+    }
+
+    /// <summary>Status badge glyph per tab (selftests).</summary>
+    public IReadOnlyList<StatusSummary> Badges => _badges;
+
     private readonly List<string> _tips = [];
+    private readonly List<StatusSummary> _badges = [];
+
+    private void ApplyBadge(TextBlock badge, Border tab, int index)
+    {
+        StatusSummary status = _badges.ElementAtOrDefault(index) ?? StatusSummary.Empty;
+        badge.Text = status.IsNotable ? status.Glyph : string.Empty;
+        badge.IsVisible = status.IsNotable;
+        badge.Foreground = new SolidColorBrush(status.Color);
+        string tip = _tips.ElementAtOrDefault(index) ?? string.Empty;
+        ToolTip.SetTip(tab, status.IsNotable ? $"{tip}\n\n{status.Tooltip}" : tip);
+    }
 
     private void Rebuild()
     {
@@ -230,8 +271,18 @@ public sealed class WorkspaceTabStrip : Border
             VerticalAlignment = VerticalAlignment.Center,
         };
 
+        TextBlock badge = new()
+        {
+            FontSize = 12,
+            FontWeight = FontWeight.SemiBold,
+            Margin = new Thickness(0, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        DockPanel.SetDock(badge, Dock.Left);
+
         DockPanel content = new();
         content.Children.Add(close);
+        content.Children.Add(badge);
         content.Children.Add(name);
 
         // Accent on the edge facing the terminal; same thickness when idle so
@@ -255,7 +306,8 @@ public sealed class WorkspaceTabStrip : Border
             BorderBrush = active ? _accentBrush : Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
         };
-        ToolTip.SetTip(tab, _tips.ElementAtOrDefault(index));
+        tab.Tag = badge;
+        ApplyBadge(badge, tab, index);
         tab.ContextMenu = ContextMenuFor?.Invoke(index);
 
         tab.PointerEntered += (_, _) =>

@@ -159,6 +159,12 @@ public sealed partial class MainWindow : Window
 
         /// <summary>The shell has shown at least one prompt.</summary>
         public bool PromptSeen { get; set; }
+
+        /// <summary>Program status (OSC 7501) shown for this pane.</summary>
+        public StatusSummary Status { get; set; } = StatusSummary.Empty;
+
+        /// <summary>Done/error records the user has seen (pressed a key in the pane since).</summary>
+        public HashSet<TerminalProgramStatus> AcknowledgedStatuses { get; } = [];
     }
 
     private readonly Dictionary<TerminalControl, PaneInfo> _panes = [];
@@ -641,7 +647,7 @@ public sealed partial class MainWindow : Window
             int panes = tab.Nodes.Count;
             MenuItem item = new()
             {
-                Header = $"{tab.Name}   ({panes} pane{(panes == 1 ? "" : "s")})",
+                Header = $"{LayoutMenuBadge(tab)}{tab.Name}   ({panes} pane{(panes == 1 ? "" : "s")})",
                 ToggleType = MenuItemToggleType.Radio,
                 IsChecked = current,
                 InputGesture = i < 9 ? new KeyGesture(Key.D1 + i, KeyModifiers.Alt) : null,
@@ -1532,6 +1538,8 @@ public sealed partial class MainWindow : Window
             bool viewClean = !Headers("View").Any(h => h == "Check for Updates\u2026" || h?.StartsWith("About") == true);
             Console.WriteLine($"SELFTEST menu_order={order == "Shell,Edit,Workspaces,Layouts,View,Pane,Help"} help_menu={helpOk} close_in_pane={closeInPane} view_clean={viewClean} ({order})");
 
+            ProgramResumeSelfTest.Print();
+            await RunProgramStatusSelfTestAsync();
             await RunWorkspaceTabsSelfTestAsync();
             await RunThemeSelfTestAsync();
             await RunUpdateSelfTestAsync();
@@ -2099,6 +2107,7 @@ public sealed partial class MainWindow : Window
         }
 
         terminal.GotFocus += (_, _) => OnPaneFocused(terminal);
+        WireProgramStatus(terminal);
 
         terminal.TitleChanged += (_, title) => Dispatcher.UIThread.Post(() =>
         {
