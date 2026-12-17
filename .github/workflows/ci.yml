@@ -205,12 +205,12 @@ jobs:
       - name: Selftest (no XKB / Wayland key path)
         if: matrix.os == 'ubuntu-latest'
         run: |
-          rm -f ~/.config/wraithcairn/workspace.json
+          rm -f ~/.config/wraithcairn/workspace.json ~/.config/wraithcairn/session.json
           OUTPUT=$(WRAITHCAIRN_NO_XKB=1 timeout 90 xvfb-run -a dotnet run -c Release --no-build -- --selftest 2>&1) || true
           echo "$OUTPUT" | grep -E "SELFTEST (shift_digits|mac_ctrl_letters|ctrl_c)"
           echo "$OUTPUT" | grep -q "SELFTEST shift_digits_kitty_with_text=True xkb=False"
           echo "$OUTPUT" | grep -q "SELFTEST mac_ctrl_letters=True"
-          rm -f ~/.config/wraithcairn/workspace.json
+          rm -f ~/.config/wraithcairn/workspace.json ~/.config/wraithcairn/session.json
 
       # Finder/Dock launch on macOS: bare launchd PATH, Homebrew PATH only in
       # ~/.zprofile. zsh shell panes and exec panes must still find tools.
@@ -232,7 +232,7 @@ jobs:
           dotnet publish -c Release -r linux-x64 --self-contained true \
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
             -p:DebugType=none -o "$RUNNER_TEMP/single"
-          rm -f ~/.config/wraithcairn/workspace.json
+          rm -f ~/.config/wraithcairn/workspace.json ~/.config/wraithcairn/session.json
           OUTPUT=$(cd "$RUNNER_TEMP" && timeout 90 xvfb-run -a "$RUNNER_TEMP/single/wraithcairn" --selftest 2>&1) || true
           echo "$OUTPUT"
           echo "$OUTPUT" | grep -q "SELFTEST ghostty=True"

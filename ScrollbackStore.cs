@@ -7,7 +7,7 @@ namespace Wraithcairn;
 /// <summary>
 /// Optional scrollback persistence. On save, each pane's visible screen plus
 /// scrollback is exported as styled VT (colors kept) to
-/// ~/.config/wraithcairn/scrollback/{paneId}.vt. On restore the bytes
+/// ~/.config/wraithcairn/scrollback/[workspace/]{paneId}.vt. On restore the bytes
 /// are written into the fresh terminal before the shell starts, with
 /// PreserveScrollbackOnSessionStart so the new prompt appears below the old
 /// output instead of wiping it.
@@ -23,24 +23,44 @@ public static class ScrollbackStore
     private const string Separator =
         "\r\n\x1b[0m\x1b[2m--- restored scrollback ---\x1b[0m\r\n";
 
-    public static string Directory { get; } = NamedLayouts.ActiveName is { } layout
-        ? Path.Combine(AppConfig.ConfigDir, "scrollback", NamedLayouts.Sanitize(layout))
-        : Path.Combine(AppConfig.ConfigDir, "scrollback");
+    /// <summary>
+    /// Scrollback folder of one workspace file: scrollback/ for workspace.json,
+    /// scrollback/NAME/ for layouts/NAME.json (what --workspace NAME always
+    /// used), scrollback/NAME-HASH/ for a workspace file anywhere else.
+    /// </summary>
+    public static string DirectoryFor(string workspacePath)
+    {
+        string root = Path.Combine(AppConfig.ConfigDir, "scrollback");
+        string full = Path.GetFullPath(workspacePath);
+        if (SessionFile.SamePath(full, NamedLayouts.PathFor(null)))
+        {
+            return root;
+        }
 
-    private static string PathFor(string paneId) =>
-        Path.Combine(Directory, SanitizeId(paneId) + ".vt");
+        string name = Path.GetFileNameWithoutExtension(full);
+        if (SessionFile.SamePath(Path.GetDirectoryName(full) ?? string.Empty, NamedLayouts.LayoutsDir))
+        {
+            return Path.Combine(root, NamedLayouts.Sanitize(name));
+        }
+
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(full)))[..8];
+        return Path.Combine(root, $"{NamedLayouts.Sanitize(name)}-{hash.ToLowerInvariant()}");
+    }
+
+    private static string PathFor(string directory, string paneId) =>
+        Path.Combine(directory, SanitizeId(paneId) + ".vt");
 
     /// <summary>Saves every pane and removes files for panes no longer present.</summary>
-    public static void SaveAll(IEnumerable<(string PaneId, TerminalControl Control)> panes)
+    public static void SaveAll(string directory, IEnumerable<(string PaneId, TerminalControl Control)> panes)
     {
         try
         {
-            System.IO.Directory.CreateDirectory(Directory);
+            System.IO.Directory.CreateDirectory(directory);
             HashSet<string> kept = new(StringComparer.Ordinal);
 
             foreach ((string paneId, TerminalControl control) in panes)
             {
-                string path = PathFor(paneId);
+                string path = PathFor(directory, paneId);
                 kept.Add(Path.GetFileName(path));
                 if (!TryExport(control, out string vt))
                 {
@@ -58,7 +78,7 @@ public static class ScrollbackStore
                 File.Move(tmp, path, overwrite: true);
             }
 
-            foreach (string file in System.IO.Directory.EnumerateFiles(Directory, "*.vt"))
+            foreach (string file in System.IO.Directory.EnumerateFiles(directory, "*.vt"))
             {
                 if (!kept.Contains(Path.GetFileName(file)))
                 {
@@ -76,11 +96,11 @@ public static class ScrollbackStore
     /// Replays saved output into a not-yet-started terminal. Returns true if
     /// anything was restored (caller should then preserve scrollback on start).
     /// </summary>
-    public static bool TryRestore(string paneId, TerminalControl control)
+    public static bool TryRestore(string directory, string paneId, TerminalControl control)
     {
         try
         {
-            string path = PathFor(paneId);
+            string path = PathFor(directory, paneId);
             if (!File.Exists(path))
             {
                 return false;

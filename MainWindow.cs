@@ -41,8 +41,6 @@ namespace Wraithcairn;
 /// </summary>
 public sealed partial class MainWindow : Window
 {
-    private static readonly string WorkspacePath = NamedLayouts.ActivePath;
-
     /// <summary>Per-pane startup config keyed by pane id (shared by all windows).</summary>
     private static readonly Dictionary<string, PaneStartup> Startups = new(StringComparer.Ordinal);
 
@@ -57,13 +55,17 @@ public sealed partial class MainWindow : Window
     private static int _paneCounter;
 
     /// <summary>
-    /// A layout: one named pane tree. Several can be open in a window; only
-    /// the active one is shown, the others keep running in the background.
-    /// Switched from the Layouts menu (no tab strip).
+    /// A layout: one named pane tree inside a workspace. A workspace can hold
+    /// several; only the active one is shown, the others keep running in the
+    /// background. Switched from the Layouts menu.
     /// </summary>
     private sealed class Tab
     {
         public required string Name { get; set; }
+
+        /// <summary>The workspace (tab in the strip) this layout belongs to.</summary>
+        public required Workspace Workspace { get; init; }
+
         public required Border Host { get; init; }
         public required TerminalPaneNode Root { get; set; }
         public TerminalControl? Active { get; set; }
@@ -89,8 +91,51 @@ public sealed partial class MainWindow : Window
         public required int Column { get; init; }
     }
 
-    private readonly List<Tab> _tabs = [];
-    private Tab? _activeTab;
+    /// <summary>
+    /// A workspace: one workspace file shown as one tab in the tab strip. It
+    /// holds its own layouts (the Layouts menu works on the active
+    /// workspace); all of them keep running while another workspace is shown.
+    /// </summary>
+    private sealed class Workspace
+    {
+        /// <summary>Absolute path of the workspace file.</summary>
+        public required string Path { get; set; }
+
+        /// <summary>User-set tab label (session.json); null = the file name.</summary>
+        public string? Label { get; set; }
+
+        public List<Tab> Layouts { get; } = [];
+
+        public Tab? ActiveLayout { get; set; }
+
+        public string Name => Label ?? SessionFile.DefaultLabel(Path);
+
+        public string ScrollbackDir => ScrollbackStore.DirectoryFor(Path);
+    }
+
+    /// <summary>This window's workspace tabs, in strip order.</summary>
+    private readonly List<Workspace> _workspaces = [];
+    private Workspace? _activeWorkspace;
+    private static readonly List<Tab> NoLayouts = [];
+
+    /// <summary>Layouts of the active workspace.</summary>
+    private List<Tab> Layouts => _activeWorkspace?.Layouts ?? NoLayouts;
+
+    /// <summary>Shown layout of the active workspace.</summary>
+    private Tab? CurrentLayout
+    {
+        get => _activeWorkspace?.ActiveLayout;
+        set
+        {
+            if (_activeWorkspace is { } ws)
+            {
+                ws.ActiveLayout = value;
+            }
+        }
+    }
+
+    /// <summary>Every layout of every workspace in this window.</summary>
+    private IEnumerable<Tab> AllLayouts => _workspaces.SelectMany(ws => ws.Layouts);
 
     /// <summary>
     /// Per-pane chrome and live context shown in the pane's header bar.
@@ -141,7 +186,7 @@ public sealed partial class MainWindow : Window
     private static bool _saving;
     private static bool _shuttingDown;
     private static int _scrollbackRestored;
-    private readonly TerminalWorkspaceWindow? _pendingRestore;
+    private readonly SessionWindow? _pendingRestore;
     private readonly bool _isPrimary;
 
     /// <summary>Startup splash (primary window only); null when disabled or already closed.</summary>
@@ -175,7 +220,7 @@ public sealed partial class MainWindow : Window
     {
     }
 
-    private MainWindow(TerminalWorkspaceWindow? restore, bool isPrimary)
+    private MainWindow(SessionWindow? restore, bool isPrimary)
     {
         _pendingRestore = restore;
         _isPrimary = isPrimary;
@@ -312,20 +357,12 @@ public sealed partial class MainWindow : Window
                 return; // final save already happened
             }
 
-            // A deliberately closed window should not come back: drop it from
-            // the registry first, then persist whatever windows remain (or
-            // this one alone when it is the last).
+            // Save every workspace file, this window's included. A
+            // deliberately closed window should not come back, so unless it
+            // is the last one, drop it from session.json afterwards.
+            SaveWorkspace();
             Windows.Remove(this);
-            if (Windows.Count == 0)
-            {
-                Windows.Add(this);
-                SaveWorkspace();
-                Windows.Remove(this);
-            }
-            else
-            {
-                SaveWorkspace();
-            }
+            SaveSession();
         };
 
         // Debounced autosave: marks dirty on layout changes, writes at most
@@ -568,10 +605,10 @@ public sealed partial class MainWindow : Window
             new(key, modifiers);
 
         // Switch between open layouts.
-        for (int i = 0; i < _tabs.Count; i++)
+        for (int i = 0; i < Layouts.Count; i++)
         {
-            Tab tab = _tabs[i];
-            bool current = ReferenceEquals(tab, _activeTab);
+            Tab tab = Layouts[i];
+            bool current = ReferenceEquals(tab, CurrentLayout);
             int panes = tab.Nodes.Count;
             MenuItem item = new()
             {
@@ -588,10 +625,10 @@ public sealed partial class MainWindow : Window
 
         MenuItem next = new() { Header = "Next Layout", InputGesture = new KeyGesture(Key.PageDown, KeyModifiers.Control) };
         next.Click += (_, _) => CycleTab(1);
-        next.IsEnabled = _tabs.Count > 1;
+        next.IsEnabled = Layouts.Count > 1;
         MenuItem prev = new() { Header = "Previous Layout", InputGesture = new KeyGesture(Key.PageUp, KeyModifiers.Control) };
         prev.Click += (_, _) => CycleTab(-1);
-        prev.IsEnabled = _tabs.Count > 1;
+        prev.IsEnabled = Layouts.Count > 1;
         layouts.Items.Add(next);
         layouts.Items.Add(prev);
         layouts.Items.Add(new Separator());
@@ -607,14 +644,14 @@ public sealed partial class MainWindow : Window
         };
         layouts.Items.Add(newLayout);
 
-        MenuItem rename = new() { Header = "Rename Layout…", IsEnabled = _activeTab is not null };
+        MenuItem rename = new() { Header = "Rename Layout…", IsEnabled = CurrentLayout is not null };
         rename.Click += async (_, _) => await RenameActiveLayoutAsync();
         layouts.Items.Add(rename);
 
-        MenuItem close = new() { Header = "Close Layout", IsEnabled = _activeTab is not null };
+        MenuItem close = new() { Header = "Close Layout", IsEnabled = CurrentLayout is not null };
         close.Click += (_, _) =>
         {
-            if (_activeTab is { } t)
+            if (CurrentLayout is { } t)
             {
                 CloseTab(t);
             }
@@ -653,11 +690,11 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task<(bool Opened, bool Deleted)> DriveSavedLayoutMenuAsync(string name)
     {
-        MenuItem? Layouts() => _menu?.Items.OfType<MenuItem>().FirstOrDefault(m => (string?)m.Header == "Layouts");
+        MenuItem? LayoutsMenu() => _menu?.Items.OfType<MenuItem>().FirstOrDefault(m => (string?)m.Header == "Layouts");
 
         async Task<MenuItem?> OpenSubmenuEntryAsync(string submenu)
         {
-            if (Layouts() is not { } layouts)
+            if (LayoutsMenu() is not { } layouts)
             {
                 return null;
             }
@@ -679,20 +716,20 @@ public sealed partial class MainWindow : Window
             return parentStillShown ? entry : null;
         }
 
-        int before = _tabs.Count;
+        int before = Layouts.Count;
         bool opened = false;
         if (await OpenSubmenuEntryAsync("Open Saved Layout") is { } openEntry)
         {
             openEntry.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await Task.Delay(1500);
-            opened = _tabs.Count == before + 1;
+            opened = Layouts.Count == before + 1;
             if (opened)
             {
-                CloseTab(_tabs[^1]);
+                CloseTab(Layouts[^1]);
             }
         }
 
-        Layouts()?.Close();
+        LayoutsMenu()?.Close();
         bool deleted = false;
         if (await OpenSubmenuEntryAsync("Delete Saved Layout") is { } deleteEntry)
         {
@@ -703,13 +740,13 @@ public sealed partial class MainWindow : Window
             deleted = !NamedLayouts.List().Contains(name);
         }
 
-        Layouts()?.Close();
+        LayoutsMenu()?.Close();
         return (opened, deleted);
     }
 
     private async Task RenameActiveLayoutAsync()
     {
-        if (_activeTab is not { } tab)
+        if (CurrentLayout is not { } tab)
         {
             return;
         }
@@ -731,7 +768,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task SaveActiveLayoutAsAsync()
     {
-        if (_activeTab is not { } tab)
+        if (CurrentLayout is not { } tab)
         {
             return;
         }
@@ -772,7 +809,7 @@ public sealed partial class MainWindow : Window
 
         string path = NamedLayouts.PathFor(name);
         LayoutFile.Save(path, single, LiveStartups());
-        if (tab.Name != name && !_tabs.Any(t => t != tab && t.Name == name))
+        if (tab.Name != name && !Layouts.Any(t => t != tab && t.Name == name))
         {
             tab.Name = name;
             UpdateWindowTitle(tab);
@@ -963,15 +1000,15 @@ public sealed partial class MainWindow : Window
     private async Task RunSelfTestAsync()
     {
         bool restored = Windows.Count > 1
-            || _tabs.Count > 1
-            || (_tabs.Count == 1 && _tabs[0].Nodes.Count > 1);
+            || Layouts.Count > 1
+            || (Layouts.Count == 1 && Layouts[0].Nodes.Count > 1);
 
         if (!restored)
         {
             await SplitAsync(TerminalPaneSplitOrientation.Horizontal);
             await SplitAsync(TerminalPaneSplitOrientation.Vertical);
             await NewTabAsync("/tmp", "tmp");
-            SwitchToLayout(_tabs[0]);
+            SwitchToLayout(Layouts[0]);
         }
 
         Tab? tab = ActiveTab();
@@ -1026,10 +1063,10 @@ public sealed partial class MainWindow : Window
         {
             Console.WriteLine($"SELFTEST pane_font={themed.FontFamilyName} size={themed.TerminalFontSize}");
         }
-        Console.WriteLine($"SELFTEST tabs={_tabs.Count}");
-        for (int i = 0; i < _tabs.Count; i++)
+        Console.WriteLine($"SELFTEST tabs={Layouts.Count}");
+        for (int i = 0; i < Layouts.Count; i++)
         {
-            Tab t = _tabs[i];
+            Tab t = Layouts[i];
             string cwds = string.Join(",", t.Nodes.Values.Select(n => n.WorkingDirectory ?? "~"));
             Console.WriteLine($"SELFTEST tab[{i}] panes={t.Nodes.Count} cwds={cwds}");
         }
@@ -1055,10 +1092,10 @@ public sealed partial class MainWindow : Window
 
         // Layout switching: no tab strip; the shown layout changes, the
         // others keep their sessions alive in the background.
-        if (_tabs.Count > 1)
+        if (Layouts.Count > 1)
         {
-            Tab first = _tabs[0];
-            Tab second = _tabs[1];
+            Tab first = Layouts[0];
+            Tab second = Layouts[1];
             SwitchToLayout(second);
             bool showsSecond = ReferenceEquals(_layoutHost.Content, second.Host);
             bool firstAlive = first.Nodes.Keys.All(c => c.HasActiveSession);
@@ -1066,9 +1103,9 @@ public sealed partial class MainWindow : Window
             bool showsFirst = ReferenceEquals(_layoutHost.Content, first.Host);
             bool secondAlive = second.Nodes.Keys.All(c => c.HasActiveSession);
             Console.WriteLine($"SELFTEST layout_switch={showsSecond && showsFirst} background_alive={firstAlive && secondAlive}");
-            Console.WriteLine($"SELFTEST layout_names={string.Join(",", _tabs.Select(t => t.Name))}");
+            Console.WriteLine($"SELFTEST layout_names={string.Join(",", Layouts.Select(t => t.Name))}");
 
-            // Back to the layout under test (after restore it may not be _tabs[0]).
+            // Back to the layout under test (after restore it may not be Layouts[0]).
             if (tab is not null)
             {
                 SwitchToLayout(tab);
@@ -1332,7 +1369,7 @@ public sealed partial class MainWindow : Window
         {
             // Drive "Pane > Split Right" through the real menu item, on the
             // /tmp tab so the main tab's layout stays as built above.
-            Tab? tmpTab = _tabs.Count > 1 ? _tabs[1] : null;
+            Tab? tmpTab = Layouts.Count > 1 ? Layouts[1] : null;
             MenuItem? splitRight = _menu?.Items.OfType<MenuItem>()
                 .FirstOrDefault(m => (string?)m.Header == "Pane")?.Items.OfType<MenuItem>()
                 .FirstOrDefault(m => (string?)m.Header == "Split Right");
@@ -1369,7 +1406,7 @@ public sealed partial class MainWindow : Window
                     string key = header == "Split Left" ? "menu_split_left" : "menu_split_up";
                     Console.WriteLine($"SELFTEST {key}={item is not null && tmpTab.Nodes.Count == count + 1 && placed}");
                 }
-                SwitchToLayout(_tabs[0]);
+                SwitchToLayout(Layouts[0]);
             }
             else
             {
@@ -1380,10 +1417,9 @@ public sealed partial class MainWindow : Window
         if (!restored)
         {
             MainWindow second = new(
-                new TerminalWorkspaceWindow
+                new SessionWindow
                 {
-                    Id = "selftest-2",
-                    Tabs = [new TerminalWorkspaceTab { Id = "t1", WorkingDirectory = "/tmp" }],
+                    Workspaces = [new SessionWorkspace { Path = SessionFile.ToStored(NamedLayouts.PathFor("selftest-window-2")) }],
                 },
                 isPrimary: false);
             second.Show();
@@ -1399,14 +1435,15 @@ public sealed partial class MainWindow : Window
         Console.WriteLine($"SELFTEST snapshot=/tmp/wraithcairn-selftest-{phase}.png");
 
         SaveWorkspace();
-        Console.WriteLine($"SELFTEST workspace={WorkspacePath} exists={File.Exists(WorkspacePath)}");
+        string workspacePath = _activeWorkspace?.Path ?? NamedLayouts.ActivePath;
+        Console.WriteLine($"SELFTEST workspace={workspacePath} exists={File.Exists(workspacePath)}");
 
-        if (!restored && NamedLayouts.ActiveName is null && _tabs.Count > 0)
+        if (!restored && NamedLayouts.ActiveName is null && Layouts.Count > 0)
         {
             // Save the active layout to a named file (with a per-pane startup),
             // then open it back as an extra layout in this window.
             const string probe = "selftest-probe";
-            Tab src = _tabs[0];
+            Tab src = Layouts[0];
             string firstPaneId = src.Nodes.Values.First().Id;
             Startups[firstPaneId] = new PaneStartup { Directory = "/tmp", Command = "true" };
             TerminalWorkspaceDocument single = new()
@@ -1425,9 +1462,9 @@ public sealed partial class MainWindow : Window
             LayoutFile.Save(NamedLayouts.PathFor(probe), single, LiveStartups());
             bool listed = NamedLayouts.List().Contains(probe);
 
-            int before = _tabs.Count;
+            int before = Layouts.Count;
             await OpenSavedLayoutAsync(probe);
-            Tab? opened = _tabs.Count == before + 1 ? _tabs[^1] : null;
+            Tab? opened = Layouts.Count == before + 1 ? Layouts[^1] : null;
             bool samePaneCount = opened is not null && opened.Nodes.Count == src.Nodes.Count;
             bool startupCarried = opened is not null
                 && opened.Nodes.Values.Any(n => StartupFor(n) is { Command: "true" });
@@ -1630,7 +1667,7 @@ public sealed partial class MainWindow : Window
                 && AppConfig.Load(writeDefault: false).Theme == first.Name;
             bool commentsKept = originalConfig is null || !originalConfig.Contains("//", StringComparison.Ordinal)
                 || configText.Contains("//", StringComparison.Ordinal);
-            bool allPanes = Windows.All(w => w._tabs.All(t => t.Nodes.Keys.All(c => Bg(c) == Expected(first))));
+            bool allPanes = Windows.All(w => w.AllLayouts.All(t => t.Nodes.Keys.All(c => Bg(c) == Expected(first))));
             bool chrome = Background is SolidColorBrush sb && sb.Color.ToUInt32() == Expected(first);
             Console.WriteLine($"SELFTEST theme_apply={applied && Config.Theme == first.Name && allPanes && chrome} "
                 + $"downloaded={downloaded} saved={saved} comments_kept={commentsKept}");
@@ -1719,7 +1756,7 @@ public sealed partial class MainWindow : Window
         await Task.Delay(3000);
         foreach (MainWindow window in Windows.ToArray())
         {
-            foreach (Tab tab in window._tabs)
+            foreach (Tab tab in window.AllLayouts)
             {
                 foreach ((TerminalControl control, TerminalPaneNode node) in tab.Nodes)
                 {
@@ -1937,9 +1974,9 @@ public sealed partial class MainWindow : Window
             });
             e.Handled = true;
         }
-        else if (alt && !ctrl && e.Key >= Key.D1 && e.Key <= Key.D9 && (e.Key - Key.D1) < _tabs.Count)
+        else if (alt && !ctrl && e.Key >= Key.D1 && e.Key <= Key.D9 && (e.Key - Key.D1) < Layouts.Count)
         {
-            SwitchToLayout(_tabs[e.Key - Key.D1]);
+            SwitchToLayout(Layouts[e.Key - Key.D1]);
             e.Handled = true;
         }
         else if (alt && e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
@@ -2040,7 +2077,7 @@ public sealed partial class MainWindow : Window
             {
                 tab.TitleFromOsc = true;
                 tab.DisplayTitle = Shorten(title, 48);
-                if (ReferenceEquals(tab, _activeTab))
+                if (ReferenceEquals(tab, CurrentLayout))
                 {
                     UpdateWindowTitle(tab);
                 }
@@ -2107,7 +2144,7 @@ public sealed partial class MainWindow : Window
                             if (!tab.TitleFromOsc)
                             {
                                 tab.DisplayTitle = CwdBasename(node.WorkingDirectory);
-                                if (ReferenceEquals(tab, _activeTab))
+                                if (ReferenceEquals(tab, CurrentLayout))
                                 {
                                     UpdateWindowTitle(tab);
                                 }
@@ -2424,15 +2461,16 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // ----- layouts (formerly tabs) -------------------------------------------
+    // ----- layouts (inside the active workspace) ------------------------------
 
-    /// <summary>Creates a new one-pane layout and switches to it.</summary>
+    /// <summary>Creates a new one-pane layout in the active workspace and switches to it.</summary>
     private async Task NewTabAsync(string? cwd, string? name = null)
     {
+        Workspace ws = _activeWorkspace ?? AddWorkspace(NewWorkspacePath(), null);
         TerminalControl terminal = CreateTerminal();
         TerminalPaneNode leaf = CreateLeaf(terminal, cwd);
 
-        Tab tab = MakeTab(leaf, name ?? UniqueLayoutName("layout"));
+        Tab tab = MakeTab(leaf, name ?? UniqueLayoutName("layout", ws), ws);
         tab.Nodes[terminal] = leaf;
         tab.Active = terminal;
 
@@ -2443,29 +2481,36 @@ public sealed partial class MainWindow : Window
         MarkLayoutDirty();
     }
 
-    private Tab MakeTab(TerminalPaneNode root, string name)
+    private Tab MakeTab(TerminalPaneNode root, string name, Workspace? workspace = null)
     {
+        Workspace ws = workspace ?? _activeWorkspace ?? AddWorkspace(NewWorkspacePath(), null);
         Border host = new() { Child = root.Visual };
-        Tab tab = new() { Name = name, Host = host, Root = root };
-        _tabs.Add(tab);
+        Tab tab = new() { Name = name, Workspace = ws, Host = host, Root = root };
+        ws.Layouts.Add(tab);
         return tab;
     }
 
-    /// <summary>Shows one layout; the others stay alive off-screen.</summary>
+    /// <summary>
+    /// Shows one layout (and its workspace's tab); the others stay alive
+    /// off-screen.
+    /// </summary>
     private void SwitchToLayout(Tab tab)
     {
-        _activeTab = tab;
+        _activeWorkspace = tab.Workspace;
+        tab.Workspace.ActiveLayout = tab;
         _layoutHost.Content = tab.Host;
         UpdateWindowTitle(tab);
         UpdateStatus(tab);
         UpdateFocusBorders(tab);
+        RefreshTabStrip();
         Dispatcher.UIThread.Post(() => tab.Active?.Focus(), DispatcherPriority.Background);
         MarkLayoutDirty();
     }
 
-    private string UniqueLayoutName(string stem)
+    private string UniqueLayoutName(string stem, Workspace? workspace = null)
     {
-        HashSet<string> used = new(_tabs.Select(t => t.Name), StringComparer.OrdinalIgnoreCase);
+        IEnumerable<Tab> layouts = workspace?.Layouts ?? Layouts;
+        HashSet<string> used = new(layouts.Select(t => t.Name), StringComparer.OrdinalIgnoreCase);
         if (!used.Contains(stem))
         {
             return stem;
@@ -2489,30 +2534,34 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        int from = _tabs.IndexOf(tab);
+        int from = Layouts.IndexOf(tab);
         int to = from + delta;
-        if (to < 0 || to >= _tabs.Count)
+        if (to < 0 || to >= Layouts.Count)
         {
             return;
         }
 
-        _tabs.RemoveAt(from);
-        _tabs.Insert(to, tab);
+        Layouts.RemoveAt(from);
+        Layouts.Insert(to, tab);
         MarkLayoutDirty();
     }
 
     private void CycleTab(int delta)
     {
-        if (_tabs.Count == 0)
+        if (Layouts.Count == 0)
         {
             return;
         }
 
-        int index = ActiveTab() is { } current ? _tabs.IndexOf(current) : 0;
-        index = (index + delta + _tabs.Count) % _tabs.Count;
-        SwitchToLayout(_tabs[index]);
+        int index = ActiveTab() is { } current ? Layouts.IndexOf(current) : 0;
+        index = (index + delta + Layouts.Count) % Layouts.Count;
+        SwitchToLayout(Layouts[index]);
     }
 
+    /// <summary>
+    /// Closes a layout and its panes. Closing the last layout of a workspace
+    /// closes that workspace's tab; closing the last tab closes the window.
+    /// </summary>
     private void CloseTab(Tab tab)
     {
         foreach (TerminalControl control in tab.Nodes.Keys.ToArray())
@@ -2522,8 +2571,9 @@ public sealed partial class MainWindow : Window
             _panes.Remove(control);
         }
 
-        int index = _tabs.IndexOf(tab);
-        _tabs.Remove(tab);
+        Workspace ws = tab.Workspace;
+        int index = ws.Layouts.IndexOf(tab);
+        ws.Layouts.Remove(tab);
         if (ReferenceEquals(_layoutHost.Content, tab.Host))
         {
             _layoutHost.Content = null;
@@ -2531,13 +2581,25 @@ public sealed partial class MainWindow : Window
 
         MarkLayoutDirty();
 
-        if (_tabs.Count == 0)
+        if (ws.Layouts.Count == 0)
         {
-            Close();
+            CloseWorkspace(ws);
         }
-        else if (ReferenceEquals(_activeTab, tab))
+        else if (ReferenceEquals(ws.ActiveLayout, tab))
         {
-            SwitchToLayout(_tabs[Math.Clamp(index - 1, 0, _tabs.Count - 1)]);
+            Tab next = ws.Layouts[Math.Clamp(index - 1, 0, ws.Layouts.Count - 1)];
+            if (ReferenceEquals(ws, _activeWorkspace))
+            {
+                SwitchToLayout(next);
+            }
+            else
+            {
+                ws.ActiveLayout = next;
+            }
+        }
+        else
+        {
+            RefreshTabStrip();
         }
     }
 
@@ -2639,7 +2701,7 @@ public sealed partial class MainWindow : Window
                 // Only if it is still the pane that should have focus: the
                 // user may have switched layout or pane meanwhile, and
                 // focusing a pane in a hidden layout would make it active.
-                if (FindTab(control) is { } tab && ReferenceEquals(tab, _activeTab)
+                if (FindTab(control) is { } tab && ReferenceEquals(tab, CurrentLayout)
                     && ReferenceEquals(tab.Active, control) && control.IsEffectivelyVisible
                     && FocusManager?.GetFocusedElement() is not TerminalControl)
                 {
@@ -3183,83 +3245,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // ----- workspace save / restore ----------------------------------------
-
-    private void SaveWorkspace()
-    {
-        if (_saving)
-        {
-            return;
-        }
-
-        _saving = true;
-        try
-        {
-            MainWindow focused = _lastFocused is { } lf && Windows.Contains(lf) ? lf : this;
-            TerminalWorkspaceDocument document = new()
-            {
-                SelectedWindowId = focused.WindowId(),
-                Windows = Windows.Select(w => w.ToWorkspaceWindow()).ToList(),
-            };
-
-            LayoutFile.Save(WorkspacePath, document, LiveStartups());
-
-            if (Config.RestoreScrollback)
-            {
-                ScrollbackStore.SaveAll(Windows
-                    .SelectMany(w => w._tabs)
-                    .SelectMany(t => t.Nodes)
-                    .Select(kv => (kv.Value.Id, kv.Key)));
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine($"workspace save failed: {ex.Message}");
-        }
-        finally
-        {
-            _saving = false;
-        }
-    }
-
-    private string WindowId() => $"window-{Windows.IndexOf(this) + 1}";
-
-    /// <summary>Startup entries for panes that currently exist (drops closed panes).</summary>
-    private static Dictionary<string, PaneStartup> LiveStartups()
-    {
-        Dictionary<string, PaneStartup> live = new(StringComparer.Ordinal);
-        foreach (TerminalPaneNode node in Windows.SelectMany(w => w._tabs).SelectMany(t => t.Nodes.Values))
-        {
-            if (Startups.TryGetValue(node.Id, out PaneStartup? startup) && !startup.IsEmpty)
-            {
-                live[node.Id] = startup;
-            }
-        }
-
-        return live;
-    }
-
-    private TerminalWorkspaceWindow ToWorkspaceWindow() => new()
-    {
-        Id = WindowId(),
-        Title = Title,
-        WidthPixels = (int)Width,
-        HeightPixels = (int)Height,
-        IsMaximized = WindowState == WindowState.Maximized,
-        SelectedTabId = ActiveTab() is { } active ? TabId(active) : null,
-        Tabs = _tabs.Select(tab => new TerminalWorkspaceTab
-        {
-            Id = TabId(tab),
-            Title = tab.Name,
-            WorkingDirectory = tab.Active is { } control
-                && tab.Nodes.TryGetValue(control, out TerminalPaneNode? node)
-                ? node.WorkingDirectory
-                : null,
-            RootPane = ToWorkspacePane(tab.Root),
-        }).ToList(),
-    };
-
-    private string TabId(Tab tab) => $"{WindowId()}-tab-{_tabs.IndexOf(tab) + 1}";
+    // ----- workspace save / restore: see MainWindow.Workspaces.cs ------------
 
     private static TerminalWorkspacePane ToWorkspacePane(TerminalPaneNode node)
     {
@@ -3316,156 +3302,39 @@ public sealed partial class MainWindow : Window
         return total > 0 ? first / total : split.Ratio;
     }
 
-    private async Task RestoreWorkspaceAsync()
-    {
-        _restoring = true;
-        try
-        {
-            await RestoreWorkspaceCoreAsync();
-        }
-        finally
-        {
-            _restoring = false;
-            _layoutDirty = false;
-        }
-    }
-
-    private async Task RestoreWorkspaceCoreAsync()
-    {
-        TerminalWorkspaceWindow? window = _pendingRestore;
-        List<TerminalWorkspaceWindow> siblings = [];
-
-        if (window is null && Config.RestoreLayout)
-        {
-            ReportProgress($"reading {Path.GetFileName(WorkspacePath)}…");
-            await YieldForSplashAsync();
-            TerminalWorkspaceDocument document;
-            try
-            {
-                (document, Dictionary<string, PaneStartup> loaded) = LayoutFile.Load(WorkspacePath);
-                foreach ((string id, PaneStartup startup) in loaded)
-                {
-                    Startups[id] = startup;
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine($"workspace load failed: {ex.Message}");
-                document = new TerminalWorkspaceDocument();
-            }
-
-            // Primary window takes the selected (or first) saved window and
-            // spawns one MainWindow per remaining saved window.
-            window = document.Windows.FirstOrDefault(w => w.Id == document.SelectedWindowId)
-                ?? document.Windows.FirstOrDefault();
-            siblings = document.Windows.Where(w => !ReferenceEquals(w, window)).ToList();
-        }
-
-        if (window is null || window.Tabs.Count == 0)
-        {
-            ReportProgress("starting shell…");
-            await NewTabAsync(null);
-            return;
-        }
-
-        Width = Math.Max(400, window.WidthPixels);
-        Height = Math.Max(300, window.HeightPixels);
-        if (window.IsMaximized)
-        {
-            WindowState = WindowState.Maximized;
-        }
-
-        List<Task> sessions = [];
-        Tab? selected = null;
-
-        int layoutIndex = 0;
-        foreach (TerminalWorkspaceTab savedTab in window.Tabs)
-        {
-            layoutIndex++;
-            ReportProgress($"building layout \"{savedTab.Title}\" ({layoutIndex}/{window.Tabs.Count})…", layoutIndex - 1, window.Tabs.Count);
-            await YieldForSplashAsync();
-            (TerminalPaneNode root, Dictionary<TerminalControl, TerminalPaneNode> nodes) =
-                BuildPaneTree(savedTab.RootPane, sessions);
-
-            Tab tab = MakeTab(root, savedTab.Title is { Length: > 0 } savedName
-                ? UniqueLayoutName(savedName)
-                : UniqueLayoutName("layout"));
-            foreach ((TerminalControl control, TerminalPaneNode node) in nodes)
-            {
-                tab.Nodes[control] = node;
-            }
-
-            tab.Active = TerminalPaneLayout.CollectLeafControls(root).FirstOrDefault();
-
-            if (savedTab.Id == window.SelectedTabId)
-            {
-                selected = tab;
-            }
-        }
-
-        selected ??= _tabs.FirstOrDefault();
-        if (selected is not null)
-        {
-            SwitchToLayout(selected);
-        }
-
-        // Count panes as their shells come up so the splash shows real progress.
-        int started = 0;
-        int totalPanes = sessions.Count;
-        ReportProgress($"starting {totalPanes} pane{(totalPanes == 1 ? "" : "s")}…", 0, totalPanes);
-        await Task.WhenAll(sessions.Select(async session =>
-        {
-            try
-            {
-                await session;
-            }
-            finally
-            {
-                int done = Interlocked.Increment(ref started);
-                ReportProgress($"started {done} of {totalPanes} pane{(totalPanes == 1 ? "" : "s")}", done, totalPanes);
-            }
-        }));
-        selected?.Active?.Focus();
-        if (selected is not null)
-        {
-            UpdateStatus(selected);
-        }
-
-        // Open the other saved windows (primary window only).
-        if (siblings.Count(s => s.Tabs.Count > 0) is int extra and > 0)
-        {
-            ReportProgress($"opening {extra} more window{(extra == 1 ? "" : "s")}…");
-        }
-
-        foreach (TerminalWorkspaceWindow sibling in siblings)
-        {
-            if (sibling.Tabs.Count > 0)
-            {
-                new MainWindow(sibling, isPrimary: false).Show();
-            }
-        }
-    }
-
+    /// <summary>
+    /// Builds a saved pane tree and queues each pane's session start.
+    /// <paramref name="scrollbackDir"/> (with <paramref name="originalIds"/>,
+    /// new id to the id the scrollback was saved under) replays scrollback.
+    /// </summary>
     private (TerminalPaneNode Root, Dictionary<TerminalControl, TerminalPaneNode> Nodes) BuildPaneTree(
         TerminalWorkspacePane saved,
-        List<Task> sessions)
+        List<Task> sessions,
+        string? scrollbackDir = null,
+        IReadOnlyDictionary<string, string>? originalIds = null)
     {
         Dictionary<TerminalControl, TerminalPaneNode> nodes = [];
-        TerminalPaneNode root = BuildPaneNode(saved, nodes, sessions);
+        TerminalPaneNode root = BuildPaneNode(saved, nodes, sessions, scrollbackDir, originalIds);
         return (root, nodes);
     }
 
     private TerminalPaneNode BuildPaneNode(
         TerminalWorkspacePane saved,
         Dictionary<TerminalControl, TerminalPaneNode> nodes,
-        List<Task> sessions)
+        List<Task> sessions,
+        string? scrollbackDir,
+        IReadOnlyDictionary<string, string>? originalIds)
     {
         if (saved.Split is not TerminalWorkspacePaneSplit split)
         {
             TerminalControl terminal = CreateTerminal();
             TerminalPaneNode leaf = CreateLeaf(terminal, saved.WorkingDirectory, saved.Id);
             nodes[terminal] = leaf;
-            bool replayed = Config.RestoreScrollback && ScrollbackStore.TryRestore(saved.Id, terminal);
+            string scrollbackId = originalIds is not null && originalIds.TryGetValue(leaf.Id, out string? oldId)
+                ? oldId
+                : leaf.Id;
+            bool replayed = Config.RestoreScrollback && scrollbackDir is not null
+                && ScrollbackStore.TryRestore(scrollbackDir, scrollbackId, terminal);
             if (replayed)
             {
                 _scrollbackRestored++;
@@ -3479,8 +3348,8 @@ public sealed partial class MainWindow : Window
             return leaf;
         }
 
-        TerminalPaneNode first = BuildPaneNode(split.FirstPane, nodes, sessions);
-        TerminalPaneNode second = BuildPaneNode(split.SecondPane, nodes, sessions);
+        TerminalPaneNode first = BuildPaneNode(split.FirstPane, nodes, sessions, scrollbackDir, originalIds);
+        TerminalPaneNode second = BuildPaneNode(split.SecondPane, nodes, sessions, scrollbackDir, originalIds);
 
         TerminalPaneSplitOrientation orientation =
             split.Orientation == TerminalWorkspacePaneSplitOrientations.Vertical
@@ -3504,7 +3373,7 @@ public sealed partial class MainWindow : Window
     private void SetFontSize(double size)
     {
         _fontSize = Math.Clamp(size, 8, 32);
-        foreach (Tab tab in _tabs)
+        foreach (Tab tab in AllLayouts)
         {
             foreach (TerminalControl control in tab.Nodes.Keys)
             {
@@ -3557,7 +3426,8 @@ public sealed partial class MainWindow : Window
         Background = ChromeBrush(theme);
         ApplyChromeVariant(theme);
         (Color background, Color foreground) = HeaderColors(theme);
-        foreach (Tab tab in _tabs)
+        RefreshTabStrip();
+        foreach (Tab tab in AllLayouts)
         {
             foreach (TerminalControl control in tab.Nodes.Keys)
             {
@@ -3778,18 +3648,19 @@ public sealed partial class MainWindow : Window
     }
 
     private Tab? ActiveTab() =>
-        _activeTab is not null && _tabs.Contains(_activeTab) ? _activeTab : null;
+        CurrentLayout is not null && Layouts.Contains(CurrentLayout) ? CurrentLayout : null;
 
     private Tab? FindTab(TerminalControl control) =>
-        _tabs.FirstOrDefault(t => t.Nodes.ContainsKey(control));
+        AllLayouts.FirstOrDefault(t => t.Nodes.ContainsKey(control));
 
     private void UpdateWindowTitle(Tab tab)
     {
         string detail = tab.DisplayTitle is { Length: > 0 } d && !string.Equals(d, tab.Name, StringComparison.Ordinal)
             ? $" — {d}"
             : string.Empty;
-        string count = _tabs.Count > 1 ? $" ({_tabs.IndexOf(tab) + 1}/{_tabs.Count})" : string.Empty;
-        Title = $"{tab.Name}{count}{detail} — wraithcairn";
+        string count = Layouts.Count > 1 ? $" ({Layouts.IndexOf(tab) + 1}/{Layouts.Count})" : string.Empty;
+        string workspace = _workspaces.Count > 1 ? $"{tab.Workspace.Name}: " : string.Empty;
+        Title = $"{workspace}{tab.Name}{count}{detail} — wraithcairn";
     }
 
     private void UpdateStatus(Tab tab)
@@ -3805,7 +3676,7 @@ public sealed partial class MainWindow : Window
             && StartupFor(an) is { HasCommand: true } su
                 ? $"  |  runs: {su.Command} {string.Join(' ', su.Args)}".TrimEnd()
                 : string.Empty;
-        _status.Text = $"{ghostty}  |  {integrated}  |  {panes} pane(s)  |  {cwd}{program}  |  layout -> {WorkspacePath}";
+        _status.Text = $"{ghostty}  |  {integrated}  |  {panes} pane(s)  |  {cwd}{program}  |  workspace -> {tab.Workspace.Path}";
     }
 
     private static string NormalizeCwd(string cwd)
