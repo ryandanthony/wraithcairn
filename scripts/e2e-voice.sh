@@ -134,12 +134,13 @@ from PIL import Image
 w = sys.argv[1]
 def red(name, top):
     try:
-        im = Image.open(f"{w}/{name}").convert("RGB").crop((0, top, 1200, top + 24))
+        # The pane header bar sits at the top of its card, under no menu bar.
+        im = Image.open(f"{w}/{name}").convert("RGB").crop((0, top, 1200, top + 50))
     except FileNotFoundError:
         return -1
     return sum(1 for p in im.getdata() if abs(p[0] - 0xf3) < 24 and abs(p[1] - 0x8b) < 24 and abs(p[2] - 0xa8) < 24)
-on = max(red("listening.png", 40), red("listening-late.png", 40))
-off = red("inapp-stopped.png", 30)
+on = max(red("listening.png", 0), red("listening-late.png", 0))
+off = red("inapp-stopped.png", 0)
 ended = "TRACE voice ended reason=stopped" in open(f"{w}/app.log").read()
 print(f"indicator_pixels listening={on} after_stop_inapp={off} session_ended={ended}")
 print(f"E2E indicator={'PASS' if on > 30 and off == 0 and ended else 'FAIL'}")
