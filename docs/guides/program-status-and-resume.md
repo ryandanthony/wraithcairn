@@ -38,7 +38,7 @@ Try it from any pane:
 
 ```bash
 scripts/demo-program-status.sh          # every scenario, one after another
-scripts/demo-program-status.sh deploy   # one: brew deploy blocked error progress idle clear hostile query
+scripts/demo-program-status.sh deploy   # one: brew deploy blocked error progress idle clear hostile query approve
 ```
 
 Start a scenario, then switch to another layout or workspace tab to see the

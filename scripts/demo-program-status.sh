@@ -6,6 +6,7 @@
 #   scripts/demo-program-status.sh            all scenarios, one after another
 #   scripts/demo-program-status.sh SCENARIO   one of: brew deploy blocked error
 #                                             idle clear progress hostile query
+#                                             approve (waits for your answer)
 #
 # Tip: start a scenario, then switch to another workspace tab or layout to
 # see the badge roll up. done/error stay until you press a key in the pane.
@@ -55,6 +56,20 @@ scenario_progress() {
     st "state=working:app=rsync:progress=$p:msg=$(b64 "Syncing photos ($p%)")"; sleep 0.5
   done
   st "state=done:app=rsync:msg=$(b64 'Photos synced')"
+}
+
+scenario_approve() {
+  say "a program waiting on you: blocked until you answer, then done or error"
+  st "state=working:app=terraform:msg=$(b64 'Planning')"; pause
+  st "state=blocked:kind=permission:app=terraform:msg=$(b64 'Apply 3 to add, 1 to change, 0 to destroy?')"
+  local answer
+  read -r -p "Apply 3 to add, 1 to change, 0 to destroy? [y/N] " answer
+  if [ "$answer" = y ]; then
+    st "state=working:app=terraform:msg=$(b64 'Applying')"; pause
+    st "state=done:app=terraform:msg=$(b64 'Applied: 3 added, 1 changed')"
+  else
+    st "state=error:app=terraform:msg=$(b64 'Apply cancelled')"
+  fi
 }
 
 scenario_idle() {
