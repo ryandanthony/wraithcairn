@@ -1,0 +1,30 @@
+# UI polish mockups
+
+Static HTML mockups for the UI polish pass that follows program status
+(OSC 7501) and program resume (OSC 7577). Nothing here ships in the app.
+
+- `index.html`: open it in a browser. All concepts on one page, plus today's UI
+  for comparison. Press `n` (or add `?clean` to the URL) to hide the yellow callouts.
+- `mockups.css`: shared styles. Theme colors are CSS variables on `.theme-dark`
+  and `.theme-light`.
+- `build.py`: regenerates `index.html`. `python3 build.py --png DIR` also renders
+  each concept to a PNG with headless Chrome.
+- `current-*.png`: screenshots of the UI before this pass.
+
+## Concepts (A to E approved 2026-12-17)
+
+| | Concept | Mockup |
+|---|---|---|
+| A | Layouts nested under the shown workspace in the side strip, each with a badge. Top/bottom tab positions get a layout chip bar. | 1, 4 |
+| B | Status chip on the right of the pane header, 2px progress line, border tint while blocked or failed. | 1 |
+| C | Attention summary in the status bar, a grouped list with jump, Ctrl+Shift+A to cycle. | 1, 2 |
+| D | ⟲ marks panes that resume after a restart, ↻ resumed chip, restyled ask bar, Resume all / Skip all band. | 1, 3 |
+| E | Quieter status bar (context only; engine and paths move to a tooltip). | 1 |
+| F | All UI colors derived from the terminal theme (`UiPalette`), needed so B to D work on light themes. | 5 |
+
+## Decisions taken as defaults
+
+- Side strip keeps nested layouts (A). The chip bar is only for `tabPosition` top/bottom.
+- Border tint stays until the pane is acknowledged with a key press, like the status itself.
+- No desktop notifications in this pass.
+- Engine, shell and path details move from the status bar into its tooltip.
