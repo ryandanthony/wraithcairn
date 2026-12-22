@@ -34,7 +34,7 @@ public sealed class StatusBar : Border
     private int _frame;
 
     private (int Blocked, int Error, int Working, int Done, int ToResume) _numbers;
-    private (string Cwd, int Panes, string Workspace, string Layout) _where = ("~", 0, string.Empty, string.Empty);
+    private (string Cwd, int Panes, string Workspace, string Layout, string? Tty) _where = ("~", 0, string.Empty, string.Empty, null);
 
     /// <summary>The count group was clicked; the control is the anchor for the attention list.</summary>
     public event Action<Control>? AttentionRequested;
@@ -145,10 +145,13 @@ public sealed class StatusBar : Border
         BuildCounts();
     }
 
-    /// <summary>Where the focused pane is; <paramref name="tooltip"/> holds the details (engine, shell, file).</summary>
-    public void SetContext(string cwd, int panes, string workspace, string layout, string tooltip)
+    /// <summary>
+    /// Where the focused pane is; <paramref name="tooltip"/> holds the details (engine, shell, file).
+    /// <paramref name="tty"/> is the focused pane's terminal device (e.g. <c>pts/2</c>), null to hide it.
+    /// </summary>
+    public void SetContext(string cwd, int panes, string workspace, string layout, string tooltip, string? tty = null)
     {
-        _where = (cwd, panes, workspace, layout);
+        _where = (cwd, panes, workspace, layout, tty);
         ToolTip.SetTip(_context, tooltip);
         BuildContext();
     }
@@ -283,7 +286,17 @@ public sealed class StatusBar : Border
         TextBlock panes = Chrome.Text($"{_where.Panes} pane{(_where.Panes == 1 ? string.Empty : "s")}", size: Chrome.SmallFontSize);
         panes.Foreground = dim;
 
-        foreach (TextBlock part in new[] { cwd, panes, where })
+        List<TextBlock> parts = [cwd, panes];
+        if (_where.Tty is { Length: > 0 } ttyName)
+        {
+            TextBlock tty = Chrome.Text(ttyName, size: Chrome.SmallFontSize);
+            tty.Foreground = dim;
+            ToolTip.SetTip(tty, $"Focused pane's terminal: /dev/{ttyName}");
+            parts.Add(tty);
+        }
+
+        parts.Add(where);
+        foreach (TextBlock part in parts)
         {
             _contextSegments.Children.Add(new Border
             {
