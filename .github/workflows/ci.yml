@@ -275,8 +275,15 @@ jobs:
           dotnet publish -c Release -r linux-x64 --self-contained true \
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
             -p:DebugType=none -o "$RUNNER_TEMP/single"
+          # The updater installs only the exe, so every native lib must be in
+          # the bundle. Fail if any were left loose, and run the exe alone.
+          ls -la "$RUNNER_TEMP/single"
+          if ls "$RUNNER_TEMP/single" | grep -v '^wraithcairn$'; then
+            echo "::error::single-file publish left files next to the exe (not bundled)"; exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/exe-only" && cp "$RUNNER_TEMP/single/wraithcairn" "$RUNNER_TEMP/exe-only/"
           rm -f ~/.config/wraithcairn/workspace.json ~/.config/wraithcairn/session.json
-          OUTPUT=$(cd "$RUNNER_TEMP" && timeout 90 xvfb-run -a "$RUNNER_TEMP/single/wraithcairn" --selftest 2>&1) || true
+          OUTPUT=$(cd "$RUNNER_TEMP" && timeout 90 xvfb-run -a "$RUNNER_TEMP/exe-only/wraithcairn" --selftest 2>&1) || true
           echo "$OUTPUT"
           echo "$OUTPUT" | grep -q "SELFTEST ghostty=True"
           echo "$OUTPUT" | grep -q "SELFTEST echo_output_visible=True"

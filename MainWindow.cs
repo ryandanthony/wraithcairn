@@ -2332,6 +2332,15 @@ public sealed partial class MainWindow : Window
 
         await terminal.StartSessionAsync(options, preserveScrollback);
 
+        // The pane's tty is known now; show it in the status bar.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (FindTab(terminal) is { } started)
+            {
+                UpdateStatus(started);
+            }
+        });
+
         if (resume is not null && (resume.FirstProcess || TypeResumeLine(terminal, resume)))
         {
             // Resumed (instead of the configured program, which it usually is).
@@ -3786,7 +3795,39 @@ public sealed partial class MainWindow : Window
                 ? $"{su.Command} {string.Join(' ', su.Args)}".TrimEnd()
                 : "login shell";
         _status.SetContext(cwd, panes, tab.Workspace.Name, tab.Name,
-            $"{ghostty} \u00b7 {integrated}\nworkspace: {TildePath(tab.Workspace.Path)}\nruns: {program}");
+            $"{ghostty} \u00b7 {integrated}\nworkspace: {TildePath(tab.Workspace.Path)}\nruns: {program}",
+            tab.Active is { } at ? PaneTty(at) : null);
+    }
+
+    /// <summary>
+    /// The pane's terminal device without <c>/dev/</c> (e.g. <c>pts/2</c>), read from
+    /// the pane's root process. Linux only (/proc); null elsewhere or before the PTY starts.
+    /// </summary>
+    private static string? PaneTty(TerminalControl terminal)
+    {
+        if (!OperatingSystem.IsLinux() || terminal.Pty?.ChildPid is not int pid || pid <= 0)
+        {
+            return null;
+        }
+
+        foreach (string fd in new[] { "0", "1", "2" })
+        {
+            try
+            {
+                if (new FileInfo($"/proc/{pid}/fd/{fd}").LinkTarget is { } target
+                    && (target.StartsWith("/dev/pts/", StringComparison.Ordinal)
+                        || target.StartsWith("/dev/tty", StringComparison.Ordinal)))
+                {
+                    return target[5..];
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // process gone or not ours: try the next fd
+            }
+        }
+
+        return null;
     }
 
     private static string NormalizeCwd(string cwd)

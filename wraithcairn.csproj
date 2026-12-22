@@ -81,4 +81,24 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    Single-file publish: the GhosttySharp.Native packages add libghostty-vt /
+    libghostty-renderer-capi as plain None items (no AssetType). Newer SDKs
+    (since mid-December 2026, seen from v0.2.28) leave such "unknown" files
+    out of the bundle and drop them loose next to the exe. The updater only
+    installs the exe, so wraithcairn silently fell back to the managed VT
+    engine: no Kitty graphics, so images in jcode etc. stopped showing.
+    Mark them native so IncludeNativeLibrariesForSelfExtract bundles them.
+  -->
+  <Target Name="BundleGhosttyNativesInSingleFile"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          BeforeTargets="_ComputeFilesToBundle;GenerateSingleFileBundle"
+          Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Condition="$([System.String]::Copy('%(Filename)').StartsWith('libghostty-')) Or $([System.String]::Copy('%(Filename)').StartsWith('ghostty-'))">
+        <AssetType>native</AssetType>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
 </Project>

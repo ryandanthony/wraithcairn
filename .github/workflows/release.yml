@@ -129,6 +129,12 @@ jobs:
           # SkiaSharp/HarfBuzz ship native .pdb files on Windows; drop them.
           rm -f publish/wraithcairn/*.pdb
           ls -la publish/wraithcairn
+          # The updater installs only the exe: anything left loose (e.g.
+          # libghostty-vt) would be missing after an update. See
+          # BundleGhosttyNativesInSingleFile in wraithcairn.csproj.
+          if ls publish/wraithcairn | grep -v -E '^wraithcairn(\.exe)?$'; then
+            echo "::error::single-file publish left files next to the exe (not bundled)"; exit 1
+          fi
 
       - name: Smoke test ${{ matrix.rid }}
         if: matrix.smoke
